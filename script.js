@@ -1226,3 +1226,95 @@ renderNotifications();
 renderBorrowEquipmentOptions();
 
 console.log("E-BORROW script loaded successfully.");
+
+
+/* =====================================
+   E-BORROW BUTTON AND NAVIGATION FIX
+===================================== */
+
+// ADMIN LOGIN
+document.getElementById("adminLoginButton")?.addEventListener("click", () => {
+  if (isAdmin) {
+    showToast("Naka-login ka na bilang admin.");
+    return;
+  }
+
+  document.getElementById("adminDialog")?.showModal();
+});
+
+// ADMIN LOGOUT
+document.getElementById("adminLogoutButton")?.addEventListener("click", async () => {
+  if (!isAdmin) return;
+
+  try {
+    await signOut(auth);
+    showToast("Admin logged out.");
+  } catch (error) {
+    console.error(error);
+    showToast("Hindi matagumpay ang logout.");
+  }
+});
+
+// SHOW CORRECT ADMIN BUTTONS
+function updateAdminControls() {
+  const addButton = document.getElementById("addEquipmentButton");
+  const loginButton = document.getElementById("adminLoginButton");
+  const logoutButton = document.getElementById("adminLogoutButton");
+
+  addButton?.classList.toggle("hidden", !isAdmin);
+  loginButton?.classList.toggle("hidden", isAdmin);
+  logoutButton?.classList.toggle("hidden", !isAdmin);
+
+  document.querySelectorAll(".admin-only").forEach(element => {
+    element.classList.toggle("hidden", !isAdmin);
+  });
+}
+
+// NAVIGATION
+document.querySelectorAll(".nav-link[data-view]").forEach(button => {
+  button.addEventListener("click", () => {
+    const view = button.dataset.view;
+
+    document.querySelectorAll(".page-view").forEach(page => {
+      page.classList.add("hidden");
+    });
+
+    document.querySelectorAll(".nav-link").forEach(link => {
+      link.classList.remove("active");
+    });
+
+    document.getElementById(view + "View")?.classList.remove("hidden");
+    button.classList.add("active");
+
+    const titles = {
+      dashboard: "Dashboard",
+      inventory: "Inventory",
+      borrow: "Borrow / Return",
+      history: "History",
+      notifications: "Notifications"
+    };
+
+    document.getElementById("pageTitle").textContent =
+      titles[view] || "E-BORROW";
+  });
+});
+
+// DASHBOARD NAVIGATION BUTTONS
+document.querySelectorAll("[data-go]").forEach(button => {
+  button.addEventListener("click", () => {
+    const view = button.dataset.go;
+    document.querySelector(`.nav-link[data-view="${view}"]`)?.click();
+  });
+});
+
+// MODAL CLOSE BUTTONS
+document.querySelectorAll("[data-close]").forEach(button => {
+  button.addEventListener("click", () => {
+    document.getElementById(button.dataset.close)?.close();
+  });
+});
+
+// INITIAL BUTTON STATE
+updateAdminControls();
+
+console.log("E-BORROW button fixes loaded.");
