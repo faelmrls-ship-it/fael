@@ -1,1 +1,521 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#102b25">
+  <title>E-BORROW | Electronic Inventory</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <div class="app-container">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+
+      <div class="brand">
+        <div class="brand-logo">E</div>
+        <div>
+          <h2>E-BORROW</h2>
+          <span>Electronic Inventory</span>
+        </div>
+      </div>
+
+      <div class="menu-label">MAIN MENU</div>
+
+      <nav class="navigation">
+        <button class="nav-link active" data-view="dashboard">
+          <span>▦</span> Dashboard
+        </button>
+
+        <button class="nav-link" data-view="inventory">
+          <span>▤</span> Inventory
+        </button>
+
+        <button class="nav-link" data-view="borrow">
+          <span>⇄</span> Borrow / Return
+        </button>
+
+        <button class="nav-link" data-view="history">
+          <span>◷</span> History
+        </button>
+
+        <button class="nav-link" data-view="notifications">
+          <span>♧</span> Notifications
+          <span id="notificationBadge" class="notification-badge">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="connection-status">
+          <span class="online-dot"></span>
+          <div>
+            <strong>System Online</strong>
+            <small>Firebase connection</small>
+          </div>
+        </div>
+
+        <button class="nav-link" id="adminLoginButton">
+          <span>♙</span> Admin Login
+        </button>
+
+        <button class="nav-link hidden" id="adminLogoutButton">
+          <span>↪</span> Admin Logout
+        </button>
+      </div>
+
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+
+      <!-- HEADER -->
+      <header class="topbar">
+        <div>
+          <p class="header-label">EQUIPMENT MANAGEMENT SYSTEM</p>
+          <h1 id="pageTitle">Dashboard</h1>
+        </div>
+
+        <div class="topbar-right">
+          <div class="system-badge">
+            <span class="online-dot"></span>
+            Live System
+          </div>
+
+          <div class="user-profile">
+            <div class="profile-avatar">EB</div>
+            <div>
+              <strong id="userRole">Borrower Access</strong>
+              <small id="userEmail">Guest User</small>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- DASHBOARD -->
+      <section id="dashboardView" class="page-view">
+
+        <div class="welcome-section">
+          <div>
+            <h2>Welcome to E-BORROW!</h2>
+            <p>Manage and monitor your electronic equipment.</p>
+          </div>
+
+          <button class="primary-button" data-go="inventory">
+            Browse Equipment →
+          </button>
+        </div>
+
+        <!-- STATISTICS -->
+        <div class="stats-container">
+
+          <div class="stat-card">
+            <div class="stat-heading">
+              <span>Total Equipment</span>
+              <div class="stat-icon">▤</div>
+            </div>
+            <h2 id="totalItems">0</h2>
+            <small>Registered equipment types</small>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-heading">
+              <span>Total Quantity</span>
+              <div class="stat-icon">▦</div>
+            </div>
+            <h2 id="totalQuantity">0</h2>
+            <small>Total equipment units</small>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-heading">
+              <span>Available Units</span>
+              <div class="stat-icon green">✓</div>
+            </div>
+            <h2 id="availableItems">0</h2>
+            <small>Ready for borrowing</small>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-heading">
+              <span>Borrowed Units</span>
+              <div class="stat-icon orange">⇄</div>
+            </div>
+            <h2 id="borrowedItems">0</h2>
+            <small>Currently borrowed</small>
+          </div>
+
+        </div>
+
+        <!-- RECENT EQUIPMENT -->
+        <div class="section-heading">
+          <div>
+            <h2>Recently Added Equipment</h2>
+            <p>Latest equipment registered in the inventory.</p>
+          </div>
+
+          <button class="text-button" data-go="inventory">
+            View All →
+          </button>
+        </div>
+
+        <div id="recentEquipment" class="equipment-grid">
+          <div class="empty-state">
+            No equipment available yet.
+          </div>
+        </div>
+
+      </section>
+
+      <!-- INVENTORY -->
+      <section id="inventoryView" class="page-view hidden">
+
+        <div class="section-heading inventory-heading">
+          <div>
+            <h2>Equipment Inventory</h2>
+            <p>Browse all registered electronic equipment.</p>
+          </div>
+
+          <button id="addEquipmentButton" class="primary-button hidden">
+            + Add Equipment
+          </button>
+        </div>
+
+        <div class="inventory-toolbar">
+
+          <input
+            type="search"
+            id="searchInput"
+            placeholder="Search equipment..."
+          >
+
+          <select id="filterCategory">
+            <option value="">All Categories</option>
+            <option>Electronics</option>
+            <option>Power Tools</option>
+            <option>Hand Tools</option>
+            <option>Computer Equipment</option>
+            <option>Electrical Tools</option>
+            <option>Other</option>
+          </select>
+
+          <select id="filterStatus">
+            <option value="">All Status</option>
+            <option value="Available">Available</option>
+            <option value="Borrowed">Borrowed</option>
+            <option value="Unavailable">Unavailable</option>
+          </select>
+
+        </div>
+
+        <div id="inventoryContainer" class="equipment-grid">
+          <div class="empty-state">
+            Loading inventory...
+          </div>
+        </div>
+
+      </section>
+
+      <!-- BORROW / RETURN -->
+      <section id="borrowView" class="page-view hidden">
+
+        <div class="section-heading">
+          <div>
+            <h2>Borrow Equipment</h2>
+            <p>Complete the borrowing information below.</p>
+          </div>
+        </div>
+
+        <div class="content-panel">
+
+          <form id="borrowForm">
+
+            <div class="form-grid">
+
+              <label>
+                Borrower's Name
+                <input
+                  type="text"
+                  id="borrowerName"
+                  placeholder="Enter full name"
+                  required
+                >
+              </label>
+
+              <label>
+                Student / Employee ID
+                <input
+                  type="text"
+                  id="borrowerId"
+                  placeholder="Enter ID number"
+                  required
+                >
+              </label>
+
+              <label>
+                Contact Number
+                <input
+                  type="text"
+                  id="borrowerContact"
+                  placeholder="Enter contact number"
+                  required
+                >
+              </label>
+
+              <label>
+                Select Equipment
+                <select id="borrowEquipment" required>
+                  <option value="">Select equipment</option>
+                </select>
+              </label>
+
+              <label>
+                Quantity
+                <input
+                  type="number"
+                  id="borrowQuantity"
+                  min="1"
+                  value="1"
+                  required
+                >
+              </label>
+
+              <label>
+                Due Date
+                <input
+                  type="date"
+                  id="dueDate"
+                  required
+                >
+              </label>
+
+            </div>
+
+            <button type="submit" class="primary-button">
+              Submit Borrowing Request
+            </button>
+
+          </form>
+
+        </div>
+
+        <div class="section-heading return-heading">
+          <div>
+            <h2>Active Borrowings</h2>
+            <p>Equipment currently borrowed by users.</p>
+          </div>
+        </div>
+
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Borrower</th>
+                <th>Equipment</th>
+                <th>Quantity</th>
+                <th>Due Date</th>
+                <th>Status</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+
+            <tbody id="activeBorrowingsBody">
+              <tr>
+                <td colspan="6">No active borrowings.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+      </section>
+
+      <!-- HISTORY -->
+      <section id="historyView" class="page-view hidden">
+
+        <div class="section-heading">
+          <div>
+            <h2>Borrowing History</h2>
+            <p>View all borrowing and return transactions.</p>
+          </div>
+
+          <button id="exportHistory" class="secondary-button">
+            ↓ Export History
+          </button>
+        </div>
+
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Borrower</th>
+                <th>Equipment</th>
+                <th>Quantity</th>
+                <th>Borrow Date</th>
+                <th>Due Date</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+
+            <tbody id="historyBody">
+              <tr>
+                <td colspan="6">No records available.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+      </section>
+
+      <!-- NOTIFICATIONS -->
+      <section id="notificationsView" class="page-view hidden">
+
+        <div class="section-heading">
+          <div>
+            <h2>Notifications</h2>
+            <p>Borrowing reminders and system updates.</p>
+          </div>
+        </div>
+
+        <div id="notificationsContainer" class="content-panel">
+          <div class="empty-state">
+            No notifications at the moment.
+          </div>
+        </div>
+
+      </section>
+
+      <footer class="footer">
+        <span>Electronic Inventory Management System</span>
+        <span>© 2026 E-BORROW</span>
+      </footer>
+
+    </main>
+
+  </div>
+
+  <!-- ADD / EDIT EQUIPMENT MODAL -->
+  <dialog id="equipmentDialog" class="modal">
+
+    <form id="equipmentForm">
+
+      <div class="modal-heading">
+        <div>
+          <p class="header-label">INVENTORY MANAGEMENT</p>
+          <h2 id="equipmentModalTitle">Add Equipment</h2>
+        </div>
+
+        <button type="button" class="close-button" data-close="equipmentDialog">
+          ×
+        </button>
+      </div>
+
+      <input type="hidden" id="editingId">
+
+      <label>
+        Equipment Name
+        <input type="text" id="equipmentName" maxlength="100" required>
+      </label>
+
+      <label>
+        Category
+        <select id="equipmentCategory" required>
+          <option value="">Select category</option>
+          <option>Electronics</option>
+          <option>Power Tools</option>
+          <option>Hand Tools</option>
+          <option>Computer Equipment</option>
+          <option>Electrical Tools</option>
+          <option>Other</option>
+        </select>
+      </label>
+
+      <label>
+        Quantity
+        <input type="number" id="equipmentQuantity" min="0" required>
+      </label>
+
+      <label>
+        Condition
+        <select id="equipmentCondition" required>
+          <option>Good</option>
+          <option>Excellent</option>
+          <option>Needs Repair</option>
+          <option>Damaged</option>
+        </select>
+      </label>
+
+      <label>
+        Description
+        <textarea id="equipmentDescription" rows="3"></textarea>
+      </label>
+
+      <label>
+        Equipment Image
+        <input
+          type="file"
+          id="equipmentImage"
+          accept="image/jpeg,image/png,image/webp"
+        >
+      </label>
+
+      <img id="imagePreview" class="image-preview hidden" alt="Image preview">
+
+      <div class="modal-actions">
+        <button type="button" class="secondary-button" data-close="equipmentDialog">
+          Cancel
+        </button>
+
+        <button type="submit" class="primary-button">
+          Save Equipment
+        </button>
+      </div>
+
+    </form>
+
+  </dialog>
+
+  <!-- ADMIN LOGIN MODAL -->
+  <dialog id="adminDialog" class="modal">
+
+    <form id="adminForm">
+
+      <div class="modal-heading">
+        <div>
+          <p class="header-label">ADMINISTRATOR ACCESS</p>
+          <h2>Admin Login</h2>
+        </div>
+
+        <button type="button" class="close-button" data-close="adminDialog">
+          ×
+        </button>
+      </div>
+
+      <label>
+        Email Address
+        <input type="email" id="adminEmail" required>
+      </label>
+
+      <label>
+        Password
+        <input type="password" id="adminPassword" required>
+      </label>
+
+      <button type="submit" class="primary-button full-width">
+        Login as Administrator
+      </button>
+
+    </form>
+
+  </dialog>
+
+  <!-- TOAST MESSAGE -->
+  <div id="toast" class="toast"></div>
+
+  <!-- JAVASCRIPT -->
+  <script type="module" src="script.js"></script>
+
+</body>
+</html>
+
