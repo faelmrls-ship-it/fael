@@ -1403,3 +1403,113 @@ renderHistory();
 renderNotifications();
 
 console.log("E-BORROW script loaded successfully.");
+
+
+/* =====================================
+   E-BORROW BUTTON FIX
+   Navigation, Admin Login/Logout,
+   Modal Close and Dashboard Buttons
+===================================== */
+
+// NAVIGATION
+function ebShowPage(view) {
+  const page = document.getElementById(view + "View");
+
+  if (!page) {
+    console.warn("Page not found:", view);
+    return;
+  }
+
+  document.querySelectorAll(".page-view").forEach(section => {
+    section.classList.add("hidden");
+  });
+
+  page.classList.remove("hidden");
+
+  document.querySelectorAll(".nav-link[data-view]").forEach(button => {
+    button.classList.toggle("active", button.dataset.view === view);
+  });
+
+  const titles = {
+    dashboard: "Dashboard",
+    inventory: "Inventory",
+    borrow: "Borrow / Return",
+    history: "History",
+    notifications: "Notifications"
+  };
+
+  const title = document.getElementById("pageTitle");
+  if (title) title.textContent = titles[view] || "E-BORROW";
+}
+
+// FIX ADMIN BUTTON VISIBILITY
+function ebUpdateAdminButtons() {
+  const login = document.getElementById("adminLoginButton");
+  const logout = document.getElementById("adminLogoutButton");
+  const add = document.getElementById("addEquipmentButton");
+
+  if (login) login.classList.toggle("hidden", isAdmin);
+  if (logout) logout.classList.toggle("hidden", !isAdmin);
+  if (add) add.classList.toggle("hidden", !isAdmin);
+}
+
+// UPDATE BUTTONS WHEN AUTH CHANGES
+onAuthStateChanged(auth, () => {
+  ebUpdateAdminButtons();
+});
+
+// ALL BUTTON CLICK FIXES
+document.addEventListener("click", async function(event) {
+  const nav = event.target.closest("[data-view]");
+  const go = event.target.closest("[data-go]");
+  const login = event.target.closest("#adminLoginButton");
+  const logout = event.target.closest("#adminLogoutButton");
+  const close = event.target.closest("[data-close]");
+
+  // Sidebar navigation
+  if (nav) {
+    ebShowPage(nav.dataset.view);
+    return;
+  }
+
+  // Dashboard browse buttons
+  if (go) {
+    ebShowPage(go.dataset.go);
+    return;
+  }
+
+  // Admin login
+  if (login) {
+    if (isAdmin) {
+      showToast("Naka-login ka na bilang admin.");
+    } else {
+      document.getElementById("adminDialog")?.showModal();
+    }
+    return;
+  }
+
+  // Admin logout
+  if (logout) {
+    if (!isAdmin) return;
+
+    try {
+      await signOut(auth);
+      showToast("Admin logged out.");
+    } catch (error) {
+      console.error("Logout error:", error);
+      showToast("Hindi matagumpay ang logout.");
+    }
+    return;
+  }
+
+  // Close modal buttons
+  if (close) {
+    const dialog = document.getElementById(close.dataset.close);
+    if (dialog) dialog.close();
+  }
+});
+
+// INITIAL BUTTON VISIBILITY
+ebUpdateAdminButtons();
+
+console.log("E-BORROW button fixes loaded.");
