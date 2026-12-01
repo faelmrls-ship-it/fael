@@ -10,7 +10,9 @@ import {
   deleteDoc,
   onSnapshot,
   runTransaction,
-  serverTimestamp
+  serverTimestamp,
+  query,
+  where
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 
 import {
@@ -132,6 +134,7 @@ function isActive(record) {
 
 function todayString() {
   const today = new Date();
+
   const year = today.getFullYear();
   const month = String(today.getMonth() + 1).padStart(2, "0");
   const day = String(today.getDate()).padStart(2, "0");
@@ -159,7 +162,7 @@ onAuthStateChanged(auth, async user => {
       console.error("Anonymous authentication error:", error);
 
       showToast(
-        "Hindi makakonekta sa Firebase Authentication. Suriin kung enabled ang Anonymous sign-in."
+        "Hindi makakonekta sa Firebase Authentication. I-enable ang Anonymous sign-in."
       );
     }
 
@@ -172,7 +175,21 @@ onAuthStateChanged(auth, async user => {
 
   updateAccountDisplay();
   updateAdminControls();
+
+  // Recreate the borrowing listener whenever the account changes.
+  if (unsubscribeBorrowings) {
+    unsubscribeBorrowings();
+    unsubscribeBorrowings = null;
+  }
+
+  borrowingList = [];
+
   startListeners();
+
+  renderBorrowings();
+  renderHistory();
+  renderNotifications();
+  renderDashboard();
 });
 
 function updateAccountDisplay() {
@@ -216,19 +233,8 @@ function startListeners() {
     listenToEquipment();
   }
 
-  if (isAdmin && !unsubscribeBorrowings) {
+  if (!unsubscribeBorrowings && currentUser) {
     listenToBorrowings();
-  }
-
-  if (!isAdmin && unsubscribeBorrowings) {
-    unsubscribeBorrowings();
-    unsubscribeBorrowings = null;
-    borrowingList = [];
-
-    renderBorrowings();
-    renderHistory();
-    renderNotifications();
-    renderDashboard();
   }
 }
 
@@ -341,17 +347,24 @@ function listenToEquipment() {
 
     error => {
       console.error("Equipment listener error:", error);
-
-      showToast(
-        "Hindi ma-load ang inventory. Suriin ang Firestore Rules."
-      );
+      showToast("Hindi ma-load ang inventory. Suriin ang Firestore Rules.");
     }
   );
 }
 
 function listenToBorrowings() {
+  if (!currentUser) return;
+
+  // Firestore Rules require borrowers to query only their own records.
+  const borrowingQuery = isAdmin
+    ? collection(db, "borrowings")
+    : query(
+        collection(db, "borrowings"),
+        where("borrowerUid", "==", currentUser.uid)
+      );
+
   unsubscribeBorrowings = onSnapshot(
-    collection(db, "borrowings"),
+    borrowingQuery,
 
     snapshot => {
       borrowingList = snapshot.docs.map(document => ({
@@ -575,7 +588,7 @@ function renderBorrowEquipmentOptions() {
 }
 
 /* =====================================
-   BORROW REQUEST
+   AUTOMATIC BORROWING
 ===================================== */
 
 $("borrowForm")?.addEventListener("submit", async event => {
@@ -605,52 +618,89 @@ $("borrowForm")?.addEventListener("submit", async event => {
     return;
   }
 
-  const item = equipmentList.find(
-    equipment => equipment.id === equipmentId
-  );
-
-  if (!item) {
-    showToast("Hindi makita ang napiling equipment.");
-    return;
-  }
-
-  if (
-    getStatus(item) === "Unavailable" ||
-    quantity > getAvailable(item)
-  ) {
-    showToast("Hindi sapat ang available equipment.");
-    return;
-  }
-
   if (dueDate < todayString()) {
     showToast("Hindi maaaring lumipas na ang due date.");
     return;
   }
 
+  const submitButton = $("borrowForm")?.querySelector(
+    'button[type="submit"]'
+  );
+
+  if (submitButton) {
+    submitButton.disabled = true;
+    submitButton.textContent = "Processing...";
+  }
+
   try {
-    await addDoc(collection(db, "borrowings"), {
-      borrowerName,
-      borrowerId,
-      borrowerContact,
-      equipmentId,
-      equipmentName: item.name,
-      quantity,
-      borrowDate: todayString(),
-      dueDate,
-      status: "Pending"
+    // Generate the borrowing document ID before the transaction.
+    const borrowingRef = doc(collection(db, "borrowings"));
+
+    const equipmentRef = doc(db, "equipment", equipmentId);
+
+    await runTransaction(db, async transaction => {
+      const equipmentSnapshot = await transaction.get(equipmentRef);
+
+      if (!equipmentSnapshot.exists()) {
+        throw new Error("Hindi makita ang napiling equipment.");
+      }
+
+      const item = equipmentSnapshot.data();
+
+      const available = Number(
+        item.availableQuantity ?? item.quantity ?? 0
+      );
+
+      if (
+        item.condition === "Damaged" ||
+        item.condition === "Needs Repair"
+      ) {
+        throw new Error("Hindi maaaring hiramin ang equipment na ito.");
+      }
+
+      if (quantity > available) {
+        throw new Error("Hindi sapat ang available equipment.");
+      }
+
+      // Create a borrowing record immediately as Borrowed.
+      transaction.set(borrowingRef, {
+        borrowerName,
+        borrowerId,
+        borrowerContact,
+        borrowerUid: currentUser.uid,
+        equipmentId,
+        equipmentName: item.name,
+        quantity,
+        borrowDate: todayString(),
+        dueDate,
+        status: "Borrowed"
+      });
+
+      // Deduct available quantity in the same transaction.
+      transaction.update(equipmentRef, {
+        availableQuantity: available - quantity,
+        lastTransactionId: borrowingRef.id
+      });
     });
 
     $("borrowForm").reset();
 
     showToast(
-      "Naipadala ang request! Hintayin ang approval ng admin."
+      "Matagumpay! Nahiram na ang equipment at nabawasan ang available quantity."
     );
+
   } catch (error) {
-    console.error("Borrow request error:", error);
+    console.error("Borrow transaction error:", error);
 
     showToast(
-      "Hindi naipadala ang request. Suriin ang Firestore Rules at Authentication."
+      error.message || "Hindi matagumpay ang borrowing. Suriin ang Rules."
     );
+
+  } finally {
+    if (submitButton) {
+      submitButton.disabled = false;
+      submitButton.textContent = "Submit Borrow";
+    }
   }
 });
 
@@ -663,28 +713,13 @@ function renderBorrowings() {
 
   if (!tbody) return;
 
-  if (!isAdmin) {
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="6">
-          Admin lamang ang maaaring tumingin sa borrowing records.
-        </td>
-      </tr>
-    `;
-
-    return;
-  }
-
-  const activeRecords = borrowingList.filter(record =>
-    record.status === "Pending" ||
-    record.status === "Borrowed"
-  );
+  const activeRecords = borrowingList.filter(isActive);
 
   if (!activeRecords.length) {
     tbody.innerHTML = `
       <tr>
         <td colspan="6">
-          Walang active borrowing o pending request.
+          Wala kang active borrowing record.
         </td>
       </tr>
     `;
@@ -704,39 +739,18 @@ function renderBorrowings() {
       <td>${formatDate(record.dueDate)}</td>
 
       <td>
-        <span class="status-badge ${
-          record.status === "Pending" ? "" : "borrowed"
-        }">
-          ${escapeHTML(record.status)}
+        <span class="status-badge borrowed">
+          Borrowed
         </span>
       </td>
 
       <td>
-        ${record.status === "Pending"
-          ? `
-            <button
-              class="primary-button"
-              data-approve="${escapeHTML(record.id)}"
-            >
-              Approve
-            </button>
-
-            <button
-              class="danger-button"
-              data-reject="${escapeHTML(record.id)}"
-            >
-              Reject
-            </button>
-          `
-          : `
-            <button
-              class="secondary-button"
-              data-return="${escapeHTML(record.id)}"
-            >
-              Return
-            </button>
-          `
-        }
+        <button
+          class="secondary-button"
+          data-return="${escapeHTML(record.id)}"
+        >
+          Return
+        </button>
       </td>
 
     </tr>
@@ -744,110 +758,14 @@ function renderBorrowings() {
 }
 
 /* =====================================
-   APPROVE BORROW REQUEST
-===================================== */
-
-async function approveBorrowing(borrowingId) {
-  if (!isAdmin) {
-    showToast("Admin lamang ang maaaring mag-approve.");
-    return;
-  }
-
-  try {
-    const borrowingRef = doc(db, "borrowings", borrowingId);
-
-    await runTransaction(db, async transaction => {
-      const borrowingSnapshot = await transaction.get(borrowingRef);
-
-      if (!borrowingSnapshot.exists()) {
-        throw new Error("Hindi makita ang borrowing request.");
-      }
-
-      const record = borrowingSnapshot.data();
-
-      if (record.status !== "Pending") {
-        throw new Error("Hindi na Pending ang request na ito.");
-      }
-
-      const equipmentRef = doc(db, "equipment", record.equipmentId);
-
-      const equipmentSnapshot = await transaction.get(equipmentRef);
-
-      if (!equipmentSnapshot.exists()) {
-        throw new Error("Hindi makita ang equipment.");
-      }
-
-      const item = equipmentSnapshot.data();
-
-      const available = Number(
-        item.availableQuantity ?? item.quantity ?? 0
-      );
-
-      if (available < Number(record.quantity)) {
-        throw new Error("Hindi sapat ang available quantity.");
-      }
-
-      if (
-        item.condition === "Damaged" ||
-        item.condition === "Needs Repair"
-      ) {
-        throw new Error(
-          "Hindi maaaring hiramin ang equipment na ito."
-        );
-      }
-
-      transaction.update(equipmentRef, {
-        availableQuantity:
-          available - Number(record.quantity)
-      });
-
-      transaction.update(borrowingRef, {
-        status: "Borrowed",
-        approvedAt: serverTimestamp()
-      });
-    });
-
-    showToast("Na-approve ang borrowing request.");
-  } catch (error) {
-    console.error("Approval error:", error);
-
-    showToast(error.message || "Hindi ma-approve ang request.");
-  }
-}
-
-/* =====================================
-   REJECT BORROW REQUEST
-===================================== */
-
-async function rejectBorrowing(borrowingId) {
-  if (!isAdmin) return;
-
-  try {
-    const record = borrowingList.find(
-      item => item.id === borrowingId
-    );
-
-    if (!record || record.status !== "Pending") {
-      throw new Error("Hindi makita ang pending request.");
-    }
-
-    await deleteDoc(doc(db, "borrowings", borrowingId));
-
-    showToast("Na-reject ang borrow request.");
-  } catch (error) {
-    console.error("Reject error:", error);
-
-    showToast(error.message || "Hindi ma-reject ang request.");
-  }
-}
-
-/* =====================================
    RETURN EQUIPMENT
+   BORROWER: OWN RECORDS ONLY
+   ADMIN: ANY RECORD
 ===================================== */
 
 async function returnEquipment(borrowingId) {
-  if (!isAdmin) {
-    showToast("Admin lamang ang maaaring mag-record ng return.");
+  if (!currentUser) {
+    showToast("Hindi pa handa ang account.");
     return;
   }
 
@@ -864,7 +782,12 @@ async function returnEquipment(borrowingId) {
       const record = borrowingSnapshot.data();
 
       if (record.status !== "Borrowed") {
-        throw new Error("Hindi active ang borrowing na ito.");
+        throw new Error("Naibalik na o hindi active ang borrowing na ito.");
+      }
+
+      // Extra client-side ownership check.
+      if (!isAdmin && record.borrowerUid !== currentUser.uid) {
+        throw new Error("Hindi mo maaaring ibalik ang hiniram ng ibang borrower.");
       }
 
       const equipmentRef = doc(db, "equipment", record.equipmentId);
@@ -881,13 +804,23 @@ async function returnEquipment(borrowingId) {
       const total = Number(item.quantity ?? 0);
       const returnedQuantity = Number(record.quantity || 0);
 
+      if (returnedQuantity < 1) {
+        throw new Error("Invalid ang return quantity.");
+      }
+
+      const newAvailable = available + returnedQuantity;
+
+      if (newAvailable > total) {
+        throw new Error("Lampas sa total quantity ang return.");
+      }
+
+      // Update inventory.
       transaction.update(equipmentRef, {
-        availableQuantity: Math.min(
-          total,
-          available + returnedQuantity
-        )
+        availableQuantity: newAvailable,
+        lastTransactionId: borrowingId
       });
 
+      // Mark borrowing as returned.
       transaction.update(borrowingRef, {
         status: "Returned",
         returnedAt: serverTimestamp()
@@ -895,10 +828,13 @@ async function returnEquipment(borrowingId) {
     });
 
     showToast("Matagumpay na naibalik ang equipment.");
+
   } catch (error) {
     console.error("Return error:", error);
 
-    showToast(error.message || "Hindi matagumpay ang return.");
+    showToast(
+      error.message || "Hindi matagumpay ang return."
+    );
   }
 }
 
@@ -911,22 +847,10 @@ function renderHistory() {
 
   if (!tbody) return;
 
-  if (!isAdmin) {
-    tbody.innerHTML = `
-      <tr>
-        <td colspan="6">
-          Admin lamang ang maaaring tumingin sa history.
-        </td>
-      </tr>
-    `;
-
-    return;
-  }
-
   if (!borrowingList.length) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="6">Wala pang history.</td>
+        <td colspan="6">Wala pang borrowing history.</td>
       </tr>
     `;
 
@@ -964,7 +888,7 @@ function renderHistory() {
 
 $("exportHistory")?.addEventListener("click", () => {
   if (!isAdmin) {
-    showToast("Admin lamang ang maaaring mag-export ng history.");
+    showToast("Admin lamang ang maaaring mag-export ng lahat ng history.");
     return;
   }
 
@@ -1030,7 +954,7 @@ function renderNotifications() {
   if (!isAdmin) {
     container.innerHTML = `
       <div class="empty-state">
-        Admin lamang ang maaaring tumingin sa borrowing alerts.
+        Admin lamang ang maaaring tumingin sa system notifications.
       </div>
     `;
 
@@ -1093,10 +1017,7 @@ function renderNotifications() {
 function compressImage(file) {
   return new Promise((resolve, reject) => {
     if (!file || !file.type.startsWith("image/")) {
-      reject(
-        new Error("Image file lamang ang puwedeng i-upload.")
-      );
-
+      reject(new Error("Image file lamang ang puwedeng i-upload."));
       return;
     }
 
@@ -1120,7 +1041,6 @@ function compressImage(file) {
 
       if (!context) {
         URL.revokeObjectURL(objectURL);
-
         reject(new Error("Hindi ma-process ang image."));
         return;
       }
@@ -1141,7 +1061,6 @@ function compressImage(file) {
           return;
         }
 
-        // Conservative limit to leave room for other document fields.
         if (blob.size > 500 * 1024) {
           reject(
             new Error(
@@ -1159,7 +1078,6 @@ function compressImage(file) {
 
     image.onerror = () => {
       URL.revokeObjectURL(objectURL);
-
       reject(new Error("Hindi mabasa ang image."));
     };
 
@@ -1231,10 +1149,7 @@ function showImagePreview(source) {
   preview.onerror = () => {
     clearImagePreview();
 
-    showToast(
-      "Hindi maipakita ang larawan. Subukan ang ibang image."
-    );
-
+    showToast("Hindi maipakita ang larawan. Subukan ang ibang image.");
     console.error("Image preview loading failed.");
   };
 
@@ -1259,16 +1174,12 @@ $("equipmentImage")?.addEventListener("change", event => {
 
   if (!allowedTypes.includes(file.type)) {
     showToast("JPG, PNG, o WEBP images lamang.");
-
     event.target.value = "";
     return;
   }
 
   if (file.size > 5 * 1024 * 1024) {
-    showToast(
-      "Maximum image size bago i-compress ay 5MB."
-    );
-
+    showToast("Maximum image size bago i-compress ay 5MB.");
     event.target.value = "";
     return;
   }
@@ -1276,7 +1187,6 @@ $("equipmentImage")?.addEventListener("change", event => {
   selectedImageFile = file;
 
   previewObjectUrl = URL.createObjectURL(file);
-
   showImagePreview(previewObjectUrl);
 });
 
@@ -1286,10 +1196,7 @@ $("equipmentImage")?.addEventListener("change", event => {
 
 function openEquipmentModal(item = null) {
   if (!isAdmin) {
-    showToast(
-      "Admin lamang ang maaaring mag-manage ng equipment."
-    );
-
+    showToast("Admin lamang ang maaaring mag-manage ng equipment.");
     return;
   }
 
@@ -1297,7 +1204,6 @@ function openEquipmentModal(item = null) {
   selectedImageFile = null;
 
   $("equipmentForm")?.reset();
-
   clearImagePreview();
 
   if ($("equipmentModalTitle")) {
@@ -1334,10 +1240,7 @@ $("equipmentForm")?.addEventListener("submit", async event => {
   event.preventDefault();
 
   if (!isAdmin) {
-    showToast(
-      "Admin lamang ang maaaring magdagdag ng equipment."
-    );
-
+    showToast("Admin lamang ang maaaring magdagdag ng equipment.");
     return;
   }
 
@@ -1354,10 +1257,7 @@ $("equipmentForm")?.addEventListener("submit", async event => {
     quantity < 1 ||
     !condition
   ) {
-    showToast(
-      "Pakikumpleto nang tama ang equipment form."
-    );
-
+    showToast("Pakikumpleto nang tama ang equipment form.");
     return;
   }
 
@@ -1397,9 +1297,7 @@ $("equipmentForm")?.addEventListener("submit", async event => {
       let image = oldItem.image || "";
 
       if (selectedImageFile) {
-        image = await uploadEquipmentImage(
-          selectedImageFile
-        );
+        image = await uploadEquipmentImage(selectedImageFile);
       }
 
       await updateDoc(
@@ -1422,9 +1320,7 @@ $("equipmentForm")?.addEventListener("submit", async event => {
       let image = "";
 
       if (selectedImageFile) {
-        image = await uploadEquipmentImage(
-          selectedImageFile
-        );
+        image = await uploadEquipmentImage(selectedImageFile);
       }
 
       await addDoc(
@@ -1455,9 +1351,7 @@ $("equipmentForm")?.addEventListener("submit", async event => {
   } catch (error) {
     console.error("Save equipment error:", error);
 
-    showToast(
-      error.message || "Hindi na-save ang equipment."
-    );
+    showToast(error.message || "Hindi na-save ang equipment.");
 
   } finally {
     if (saveButton) {
@@ -1468,14 +1362,12 @@ $("equipmentForm")?.addEventListener("submit", async event => {
 });
 
 /* =====================================
-   EDIT / DELETE / APPROVE / RETURN
+   EDIT / DELETE / RETURN
 ===================================== */
 
 document.addEventListener("click", async event => {
   const editButton = event.target.closest("[data-edit]");
   const deleteButton = event.target.closest("[data-delete]");
-  const approveButton = event.target.closest("[data-approve]");
-  const rejectButton = event.target.closest("[data-reject]");
   const returnButton = event.target.closest("[data-return]");
 
   /* EDIT EQUIPMENT */
@@ -1493,6 +1385,8 @@ document.addEventListener("click", async event => {
     if (item) {
       openEquipmentModal(item);
     }
+
+    return;
   }
 
   /* DELETE EQUIPMENT */
@@ -1513,15 +1407,12 @@ document.addEventListener("click", async event => {
 
     const hasActiveBorrowing = borrowingList.some(record =>
       record.equipmentId === id &&
-      (
-        record.status === "Borrowed" ||
-        record.status === "Pending"
-      )
+      record.status === "Borrowed"
     );
 
     if (hasActiveBorrowing) {
       showToast(
-        "Hindi maaaring i-delete habang may pending o active borrowing."
+        "Hindi maaaring i-delete habang may active borrowing."
       );
 
       return;
@@ -1533,49 +1424,40 @@ document.addEventListener("click", async event => {
 
     try {
       await deleteDoc(doc(db, "equipment", id));
-
       showToast("Na-delete ang equipment.");
 
     } catch (error) {
       console.error("Delete equipment error:", error);
-
       showToast("Hindi ma-delete ang equipment.");
     }
-  }
 
-  /* APPROVE REQUEST */
-
-  if (approveButton) {
-    if (!isAdmin) return;
-
-    if (confirm("Sigurado ka bang i-approve ang request na ito?")) {
-      await approveBorrowing(
-        approveButton.dataset.approve
-      );
-    }
-  }
-
-  /* REJECT REQUEST */
-
-  if (rejectButton) {
-    if (!isAdmin) return;
-
-    if (confirm("Sigurado ka bang i-reject ang request na ito?")) {
-      await rejectBorrowing(
-        rejectButton.dataset.reject
-      );
-    }
+    return;
   }
 
   /* RETURN EQUIPMENT */
 
   if (returnButton) {
-    if (!isAdmin) return;
+    const borrowingId = returnButton.dataset.return;
+
+    const record = borrowingList.find(
+      item => item.id === borrowingId
+    );
+
+    if (!record) {
+      showToast("Hindi makita ang borrowing record.");
+      return;
+    }
+
+    if (
+      !isAdmin &&
+      record.borrowerUid !== currentUser?.uid
+    ) {
+      showToast("Hindi mo maaaring ibalik ang hiniram ng ibang borrower.");
+      return;
+    }
 
     if (confirm("Sigurado ka bang ibabalik ang equipment na ito?")) {
-      await returnEquipment(
-        returnButton.dataset.return
-      );
+      await returnEquipment(borrowingId);
     }
   }
 });
@@ -1611,8 +1493,7 @@ function showPage(view) {
   };
 
   if ($("pageTitle")) {
-    $("pageTitle").textContent =
-      titles[view] || "E-BORROW";
+    $("pageTitle").textContent = titles[view] || "E-BORROW";
   }
 }
 
@@ -1645,4 +1526,4 @@ updateAccountDisplay();
 updateAdminControls();
 
 console.log("E-BORROW loaded successfully.");
-console.log("E-BORROW VERSION: DECEMBER 1 - SPARK IMAGE FIX");
+console.log("E-BORROW VERSION: AUTOMATIC BORROW AND OWNER RETURN");
