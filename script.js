@@ -1122,6 +1122,44 @@ async function uploadEquipmentImage(file, equipmentId) {
    ADD / EDIT EQUIPMENT MODAL
 ===================================== */
 
+function clearImagePreview() {
+  const preview = $("imagePreview");
+
+  if (previewObjectUrl) {
+    URL.revokeObjectURL(previewObjectUrl);
+    previewObjectUrl = null;
+  }
+
+  if (preview) {
+    preview.onload = null;
+    preview.onerror = null;
+    preview.removeAttribute("src");
+    preview.classList.add("hidden");
+    preview.style.display = "none";
+  }
+}
+
+function showImagePreview(source) {
+  const preview = $("imagePreview");
+
+  if (!preview || !source) {
+    clearImagePreview();
+    return;
+  }
+
+  preview.onload = () => {
+    preview.classList.remove("hidden");
+    preview.style.display = "block";
+  };
+
+  preview.onerror = () => {
+    clearImagePreview();
+    showToast("Hindi maipakita ang image. Subukan ang ibang larawan.");
+  };
+
+  preview.src = source;
+}
+
 function openEquipmentModal(item = null) {
   if (!isAdmin) {
     showToast("Admin lamang ang maaaring mag-manage ng equipment.");
@@ -1133,21 +1171,11 @@ function openEquipmentModal(item = null) {
 
   $("equipmentForm")?.reset();
 
+  clearImagePreview();
+
   if ($("equipmentModalTitle")) {
     $("equipmentModalTitle").textContent =
       item ? "Edit Equipment" : "Add Equipment";
-  }
-
-  const preview = $("imagePreview");
-
-  if (preview) {
-    if (previewObjectUrl) {
-      URL.revokeObjectURL(previewObjectUrl);
-      previewObjectUrl = null;
-    }
-
-    preview.src = item?.image || "";
-    preview.classList.toggle("hidden", !item?.image);
   }
 
   if (item) {
@@ -1156,11 +1184,14 @@ function openEquipmentModal(item = null) {
     $("equipmentQuantity").value = item.quantity ?? 1;
     $("equipmentCondition").value = item.condition || "Good";
     $("equipmentDescription").value = item.description || "";
+
+    if (item.image) {
+      showImagePreview(item.image);
+    }
   }
 
   $("equipmentDialog")?.showModal();
 }
-
 /* ADD EQUIPMENT BUTTON */
 
 $("addEquipmentButton")?.addEventListener("click", () => {
