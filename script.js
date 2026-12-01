@@ -1,4 +1,15 @@
-
+import { sendBorrowNotification } from "./email.js";
+await sendBorrowNotification({
+  borrowerName,
+  borrowerId,
+  borrowerContact,
+  equipmentName: equipmentList.find(
+    item => item.id === equipmentId
+  )?.name || "Unknown Equipment",
+  quantity,
+  borrowDate: todayString(),
+  dueDate
+});
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
 
 import {
