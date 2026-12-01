@@ -1,15 +1,6 @@
+
 import { sendBorrowNotification } from "./email.js";
-await sendBorrowNotification({
-  borrowerName,
-  borrowerId,
-  borrowerContact,
-  equipmentName: equipmentList.find(
-    item => item.id === equipmentId
-  )?.name || "Unknown Equipment",
-  quantity,
-  borrowDate: todayString(),
-  dueDate
-});
+
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
 
 import {
@@ -187,7 +178,6 @@ onAuthStateChanged(auth, async user => {
   updateAccountDisplay();
   updateAdminControls();
 
-  // Recreate the borrowing listener whenever the account changes.
   if (unsubscribeBorrowings) {
     unsubscribeBorrowings();
     unsubscribeBorrowings = null;
@@ -366,7 +356,6 @@ function listenToEquipment() {
 function listenToBorrowings() {
   if (!currentUser) return;
 
-  // Firestore Rules require borrowers to query only their own records.
   const borrowingQuery = isAdmin
     ? collection(db, "borrowings")
     : query(
@@ -599,7 +588,7 @@ function renderBorrowEquipmentOptions() {
 }
 
 /* =====================================
-   AUTOMATIC BORROWING
+   AUTOMATIC BORROWING + EMAIL NOTICE
 ===================================== */
 
 $("borrowForm")?.addEventListener("submit", async event => {
@@ -644,10 +633,11 @@ $("borrowForm")?.addEventListener("submit", async event => {
   }
 
   try {
-    // Generate the borrowing document ID before the transaction.
     const borrowingRef = doc(collection(db, "borrowings"));
-
     const equipmentRef = doc(db, "equipment", equipmentId);
+
+    // Itatago muna ang equipment name para magamit sa email.
+    let borrowedEquipmentName = "";
 
     await runTransaction(db, async transaction => {
       const equipmentSnapshot = await transaction.get(equipmentRef);
@@ -673,14 +663,16 @@ $("borrowForm")?.addEventListener("submit", async event => {
         throw new Error("Hindi sapat ang available equipment.");
       }
 
-      // Create a borrowing record immediately as Borrowed.
+      borrowedEquipmentName = item.name || "Unknown Equipment";
+
+      // Create borrowing record immediately as Borrowed.
       transaction.set(borrowingRef, {
         borrowerName,
         borrowerId,
         borrowerContact,
         borrowerUid: currentUser.uid,
         equipmentId,
-        equipmentName: item.name,
+        equipmentName: borrowedEquipmentName,
         quantity,
         borrowDate: todayString(),
         dueDate,
@@ -694,11 +686,29 @@ $("borrowForm")?.addEventListener("submit", async event => {
       });
     });
 
+    // EMAIL: pagkatapos lamang ng successful Firebase transaction.
+    // Kapag pumalya ang email, hindi maaapektuhan ang successful borrowing.
+    const emailSent = await sendBorrowNotification({
+      borrowerName,
+      borrowerId,
+      borrowerContact,
+      equipmentName: borrowedEquipmentName,
+      quantity,
+      borrowDate: todayString(),
+      dueDate
+    });
+
     $("borrowForm").reset();
 
-    showToast(
-      "Matagumpay! Nahiram na ang equipment at nabawasan ang available quantity."
-    );
+    if (emailSent) {
+      showToast(
+        "Successful borrowing! Naipadala rin ang email notification sa admin."
+      );
+    } else {
+      showToast(
+        "Successful borrowing, pero hindi naipadala ang email notification."
+      );
+    }
 
   } catch (error) {
     console.error("Borrow transaction error:", error);
@@ -770,8 +780,6 @@ function renderBorrowings() {
 
 /* =====================================
    RETURN EQUIPMENT
-   BORROWER: OWN RECORDS ONLY
-   ADMIN: ANY RECORD
 ===================================== */
 
 async function returnEquipment(borrowingId) {
@@ -796,7 +804,6 @@ async function returnEquipment(borrowingId) {
         throw new Error("Naibalik na o hindi active ang borrowing na ito.");
       }
 
-      // Extra client-side ownership check.
       if (!isAdmin && record.borrowerUid !== currentUser.uid) {
         throw new Error("Hindi mo maaaring ibalik ang hiniram ng ibang borrower.");
       }
@@ -811,7 +818,10 @@ async function returnEquipment(borrowingId) {
 
       const item = equipmentSnapshot.data();
 
-      const available = Number(item.availableQuantity ?? 0);
+      const available = Number(
+        item.availableQuantity ?? item.quantity ?? 0
+      );
+
       const total = Number(item.quantity ?? 0);
       const returnedQuantity = Number(record.quantity || 0);
 
@@ -825,13 +835,11 @@ async function returnEquipment(borrowingId) {
         throw new Error("Lampas sa total quantity ang return.");
       }
 
-      // Update inventory.
       transaction.update(equipmentRef, {
         availableQuantity: newAvailable,
         lastTransactionId: borrowingId
       });
 
-      // Mark borrowing as returned.
       transaction.update(borrowingRef, {
         status: "Returned",
         returnedAt: serverTimestamp()
@@ -943,7 +951,6 @@ $("exportHistory")?.addEventListener("click", () => {
   });
 
   const url = URL.createObjectURL(blob);
-
   const link = document.createElement("a");
 
   link.href = url;
@@ -1381,8 +1388,6 @@ document.addEventListener("click", async event => {
   const deleteButton = event.target.closest("[data-delete]");
   const returnButton = event.target.closest("[data-return]");
 
-  /* EDIT EQUIPMENT */
-
   if (editButton) {
     if (!isAdmin) {
       showToast("Admin lamang ang maaaring mag-edit.");
@@ -1399,8 +1404,6 @@ document.addEventListener("click", async event => {
 
     return;
   }
-
-  /* DELETE EQUIPMENT */
 
   if (deleteButton) {
     if (!isAdmin) {
@@ -1444,8 +1447,6 @@ document.addEventListener("click", async event => {
 
     return;
   }
-
-  /* RETURN EQUIPMENT */
 
   if (returnButton) {
     const borrowingId = returnButton.dataset.return;
@@ -1537,40 +1538,4 @@ updateAccountDisplay();
 updateAdminControls();
 
 console.log("E-BORROW loaded successfully.");
-console.log("E-BORROW VERSION: AUTOMATIC BORROW AND OWNER RETURN");
-
-
-const EMAIL_WORKER_URL = "ILAGAY_DITO_ANG_CLOUDFLARE_WORKER_URL";
-
-export async function sendBorrowNotification(borrowing) {
-  try {
-    const response = await fetch(EMAIL_WORKER_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        borrowerName: borrowing.borrowerName,
-        borrowerId: borrowing.borrowerId,
-        borrowerContact: borrowing.borrowerContact,
-        equipmentName: borrowing.equipmentName,
-        quantity: borrowing.quantity,
-        borrowDate: borrowing.borrowDate,
-        dueDate: borrowing.dueDate
-      })
-    });
-
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(result.error || "Email notification failed.");
-    }
-
-    console.log("Borrow notification sent successfully.");
-    return true;
-
-  } catch (error) {
-    console.error("Email notification error:", error);
-    return false;
-  }
-}
+console.log("E-BORROW VERSION: AUTOMATIC BORROW + EMAIL NOTIFICATION");
