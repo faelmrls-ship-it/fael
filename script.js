@@ -1418,3 +1418,5 @@ updateAccountDisplay();
 updateAdminControls();
 
 console.log("E-BORROW loaded successfully.");
+
+console.log("E-BORROW VERSION: DECEMBER 1 FIX");
