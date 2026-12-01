@@ -1,5 +1,5 @@
 
-const EMAIL_WORKER_URL = "ILAGAY_DITO_ANG_CLOUDFLARE_WORKER_URL";
+const EMAIL_WORKER_URL = "https://morales.fael-mrls.workers.dev";
 
 export async function sendBorrowNotification(borrowing) {
   try {
