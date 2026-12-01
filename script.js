@@ -1,3 +1,4 @@
+
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
 
 import {
@@ -20,14 +21,6 @@ import {
   onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
 
-import {
-  getStorage,
-  ref,
-  uploadBytes,
-  getDownloadURL,
-  deleteObject
-} from "https://www.gstatic.com/firebasejs/10.12.5/firebase-storage.js";
-
 /* =====================================
    FIREBASE CONFIGURATION
 ===================================== */
@@ -46,7 +39,6 @@ const ADMIN_EMAIL = "fael.mrls@gmail.com";
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const auth = getAuth(app);
-const storage = getStorage(app);
 
 /* =====================================
    GLOBAL VARIABLES
@@ -83,6 +75,7 @@ function showToast(message) {
   toast.classList.add("show");
 
   clearTimeout(showToast.timer);
+
   showToast.timer = setTimeout(() => {
     toast.classList.remove("show");
   }, 3000);
@@ -155,6 +148,7 @@ onAuthStateChanged(auth, async user => {
 
   if (!user) {
     isAdmin = false;
+
     stopListeners();
     updateAccountDisplay();
     updateAdminControls();
@@ -163,7 +157,10 @@ onAuthStateChanged(auth, async user => {
       await signInAnonymously(auth);
     } catch (error) {
       console.error("Anonymous authentication error:", error);
-      showToast("Hindi makakonekta sa Firebase Authentication. Suriin kung enabled ang Anonymous sign-in.");
+
+      showToast(
+        "Hindi makakonekta sa Firebase Authentication. Suriin kung enabled ang Anonymous sign-in."
+      );
     }
 
     return;
@@ -288,9 +285,11 @@ $("adminForm")?.addEventListener("submit", async event => {
   } catch (error) {
     console.error("Admin login error:", error);
 
-    if (error.code === "auth/invalid-credential" ||
-        error.code === "auth/wrong-password" ||
-        error.code === "auth/user-not-found") {
+    if (
+      error.code === "auth/invalid-credential" ||
+      error.code === "auth/wrong-password" ||
+      error.code === "auth/user-not-found"
+    ) {
       showToast("Mali ang admin email o password.");
     } else {
       showToast("Hindi makapag-login. Suriin ang Firebase Authentication.");
@@ -304,6 +303,7 @@ $("adminForm")?.addEventListener("submit", async event => {
 
 document.addEventListener("click", event => {
   const button = event.target.closest("[data-close]");
+
   if (!button) return;
 
   const dialog = $(button.dataset.close);
@@ -320,6 +320,7 @@ document.addEventListener("click", event => {
 function listenToEquipment() {
   unsubscribeEquipment = onSnapshot(
     collection(db, "equipment"),
+
     snapshot => {
       equipmentList = snapshot.docs.map(document => ({
         id: document.id,
@@ -329,6 +330,7 @@ function listenToEquipment() {
       equipmentList.sort((a, b) => {
         const dateA = a.createdAt?.toMillis?.() || 0;
         const dateB = b.createdAt?.toMillis?.() || 0;
+
         return dateB - dateA;
       });
 
@@ -336,9 +338,13 @@ function listenToEquipment() {
       renderDashboard();
       renderBorrowEquipmentOptions();
     },
+
     error => {
       console.error("Equipment listener error:", error);
-      showToast("Hindi ma-load ang inventory. Suriin ang Firestore Rules.");
+
+      showToast(
+        "Hindi ma-load ang inventory. Suriin ang Firestore Rules."
+      );
     }
   );
 }
@@ -346,6 +352,7 @@ function listenToEquipment() {
 function listenToBorrowings() {
   unsubscribeBorrowings = onSnapshot(
     collection(db, "borrowings"),
+
     snapshot => {
       borrowingList = snapshot.docs.map(document => ({
         id: document.id,
@@ -355,6 +362,7 @@ function listenToBorrowings() {
       borrowingList.sort((a, b) => {
         const dateA = a.createdAt?.toMillis?.() || 0;
         const dateB = b.createdAt?.toMillis?.() || 0;
+
         return dateB - dateA;
       });
 
@@ -363,9 +371,13 @@ function listenToBorrowings() {
       renderDashboard();
       renderNotifications();
     },
+
     error => {
       console.error("Borrowings listener error:", error);
-      showToast("Hindi ma-load ang borrowing records. Suriin ang Firestore Rules.");
+
+      showToast(
+        "Hindi ma-load ang borrowing records. Suriin ang Firestore Rules."
+      );
     }
   );
 }
@@ -376,6 +388,7 @@ function listenToBorrowings() {
 
 function renderEquipment() {
   const container = $("inventoryContainer");
+
   if (!container) return;
 
   const search = ($("searchInput")?.value || "").toLowerCase();
@@ -387,9 +400,11 @@ function renderEquipment() {
       (item.name || "").toLowerCase().includes(search) ||
       (item.category || "").toLowerCase().includes(search);
 
-    return matchesSearch &&
+    return (
+      matchesSearch &&
       (!category || item.category === category) &&
-      (!status || getStatus(item) === status);
+      (!status || getStatus(item) === status)
+    );
   });
 
   if (!filtered.length) {
@@ -399,6 +414,7 @@ function renderEquipment() {
         Subukang baguhin ang search o filter.
       </div>
     `;
+
     return;
   }
 
@@ -407,6 +423,7 @@ function renderEquipment() {
 
     return `
       <article class="equipment-card">
+
         <img
           class="equipment-image"
           src="${escapeHTML(item.image || "https://placehold.co/600x400?text=Equipment")}"
@@ -415,26 +432,46 @@ function renderEquipment() {
         >
 
         <div class="equipment-info">
+
           <h3>${escapeHTML(item.name)}</h3>
+
           <p>Category: ${escapeHTML(item.category || "Other")}</p>
+
           <p>Condition: ${escapeHTML(item.condition || "Good")}</p>
-          <p>Available: ${getAvailable(item)} / ${Number(item.quantity || 0)}</p>
+
+          <p>
+            Available: ${getAvailable(item)}
+            / ${Number(item.quantity || 0)}
+          </p>
 
           <span class="status-badge ${
-            itemStatus === "Borrowed" ? "borrowed" :
-            itemStatus === "Unavailable" ? "unavailable" : ""
+            itemStatus === "Borrowed"
+              ? "borrowed"
+              : itemStatus === "Unavailable"
+                ? "unavailable"
+                : ""
           }">${itemStatus}</span>
 
           ${isAdmin ? `
             <div style="display:flex;gap:8px;margin-top:14px;">
-              <button class="secondary-button" data-edit="${escapeHTML(item.id)}">
+
+              <button
+                class="secondary-button"
+                data-edit="${escapeHTML(item.id)}"
+              >
                 Edit
               </button>
-              <button class="danger-button" data-delete="${escapeHTML(item.id)}">
+
+              <button
+                class="danger-button"
+                data-delete="${escapeHTML(item.id)}"
+              >
                 Delete
               </button>
+
             </div>
           ` : ""}
+
         </div>
       </article>
     `;
@@ -464,12 +501,26 @@ function renderDashboard() {
 
   const borrowedItems = borrowingList
     .filter(isActive)
-    .reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+    .reduce(
+      (sum, item) => sum + Number(item.quantity || 0),
+      0
+    );
 
-  if ($("totalItems")) $("totalItems").textContent = totalItems;
-  if ($("totalQuantity")) $("totalQuantity").textContent = totalQuantity;
-  if ($("availableItems")) $("availableItems").textContent = availableItems;
-  if ($("borrowedItems")) $("borrowedItems").textContent = borrowedItems;
+  if ($("totalItems")) {
+    $("totalItems").textContent = totalItems;
+  }
+
+  if ($("totalQuantity")) {
+    $("totalQuantity").textContent = totalQuantity;
+  }
+
+  if ($("availableItems")) {
+    $("availableItems").textContent = availableItems;
+  }
+
+  if ($("borrowedItems")) {
+    $("borrowedItems").textContent = borrowedItems;
+  }
 
   const recent = $("recentEquipment");
 
@@ -479,6 +530,7 @@ function renderDashboard() {
           <div class="notification-item">
             <div>
               <p><strong>${escapeHTML(item.name)}</strong></p>
+
               <small>
                 ${escapeHTML(item.category || "Other")}
                 · Available: ${getAvailable(item)}
@@ -496,12 +548,14 @@ function renderDashboard() {
 
 function renderBorrowEquipmentOptions() {
   const select = $("borrowEquipment");
+
   if (!select) return;
 
   const previousValue = select.value;
 
   select.innerHTML = `
     <option value="">Select equipment</option>
+
     ${equipmentList
       .filter(item =>
         getAvailable(item) > 0 &&
@@ -509,7 +563,8 @@ function renderBorrowEquipmentOptions() {
       )
       .map(item => `
         <option value="${escapeHTML(item.id)}">
-          ${escapeHTML(item.name)} — ${getAvailable(item)} available
+          ${escapeHTML(item.name)}
+          — ${getAvailable(item)} available
         </option>
       `).join("")}
   `;
@@ -550,7 +605,9 @@ $("borrowForm")?.addEventListener("submit", async event => {
     return;
   }
 
-  const item = equipmentList.find(equipment => equipment.id === equipmentId);
+  const item = equipmentList.find(
+    equipment => equipment.id === equipmentId
+  );
 
   if (!item) {
     showToast("Hindi makita ang napiling equipment.");
@@ -584,10 +641,16 @@ $("borrowForm")?.addEventListener("submit", async event => {
     });
 
     $("borrowForm").reset();
-    showToast("Naipadala ang request! Hintayin ang approval ng admin.");
+
+    showToast(
+      "Naipadala ang request! Hintayin ang approval ng admin."
+    );
   } catch (error) {
     console.error("Borrow request error:", error);
-    showToast("Hindi naipadala ang request. Suriin ang Firestore Rules at Authentication.");
+
+    showToast(
+      "Hindi naipadala ang request. Suriin ang Firestore Rules at Authentication."
+    );
   }
 });
 
@@ -597,14 +660,18 @@ $("borrowForm")?.addEventListener("submit", async event => {
 
 function renderBorrowings() {
   const tbody = $("activeBorrowingsBody");
+
   if (!tbody) return;
 
   if (!isAdmin) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="6">Admin lamang ang maaaring tumingin sa borrowing records.</td>
+        <td colspan="6">
+          Admin lamang ang maaaring tumingin sa borrowing records.
+        </td>
       </tr>
     `;
+
     return;
   }
 
@@ -616,18 +683,26 @@ function renderBorrowings() {
   if (!activeRecords.length) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="6">Walang active borrowing o pending request.</td>
+        <td colspan="6">
+          Walang active borrowing o pending request.
+        </td>
       </tr>
     `;
+
     return;
   }
 
   tbody.innerHTML = activeRecords.map(record => `
     <tr>
+
       <td>${escapeHTML(record.borrowerName)}</td>
+
       <td>${escapeHTML(record.equipmentName)}</td>
+
       <td>${Number(record.quantity || 0)}</td>
+
       <td>${formatDate(record.dueDate)}</td>
+
       <td>
         <span class="status-badge ${
           record.status === "Pending" ? "" : "borrowed"
@@ -635,23 +710,35 @@ function renderBorrowings() {
           ${escapeHTML(record.status)}
         </span>
       </td>
+
       <td>
         ${record.status === "Pending"
           ? `
-            <button class="primary-button" data-approve="${escapeHTML(record.id)}">
+            <button
+              class="primary-button"
+              data-approve="${escapeHTML(record.id)}"
+            >
               Approve
             </button>
-            <button class="danger-button" data-reject="${escapeHTML(record.id)}">
+
+            <button
+              class="danger-button"
+              data-reject="${escapeHTML(record.id)}"
+            >
               Reject
             </button>
           `
           : `
-            <button class="secondary-button" data-return="${escapeHTML(record.id)}">
+            <button
+              class="secondary-button"
+              data-return="${escapeHTML(record.id)}"
+            >
               Return
             </button>
           `
         }
       </td>
+
     </tr>
   `).join("");
 }
@@ -683,6 +770,7 @@ async function approveBorrowing(borrowingId) {
       }
 
       const equipmentRef = doc(db, "equipment", record.equipmentId);
+
       const equipmentSnapshot = await transaction.get(equipmentRef);
 
       if (!equipmentSnapshot.exists()) {
@@ -690,6 +778,7 @@ async function approveBorrowing(borrowingId) {
       }
 
       const item = equipmentSnapshot.data();
+
       const available = Number(
         item.availableQuantity ?? item.quantity ?? 0
       );
@@ -702,11 +791,14 @@ async function approveBorrowing(borrowingId) {
         item.condition === "Damaged" ||
         item.condition === "Needs Repair"
       ) {
-        throw new Error("Hindi maaaring hiramin ang equipment na ito.");
+        throw new Error(
+          "Hindi maaaring hiramin ang equipment na ito."
+        );
       }
 
       transaction.update(equipmentRef, {
-        availableQuantity: available - Number(record.quantity)
+        availableQuantity:
+          available - Number(record.quantity)
       });
 
       transaction.update(borrowingRef, {
@@ -718,6 +810,7 @@ async function approveBorrowing(borrowingId) {
     showToast("Na-approve ang borrowing request.");
   } catch (error) {
     console.error("Approval error:", error);
+
     showToast(error.message || "Hindi ma-approve ang request.");
   }
 }
@@ -730,16 +823,20 @@ async function rejectBorrowing(borrowingId) {
   if (!isAdmin) return;
 
   try {
-    const record = borrowingList.find(item => item.id === borrowingId);
+    const record = borrowingList.find(
+      item => item.id === borrowingId
+    );
 
     if (!record || record.status !== "Pending") {
       throw new Error("Hindi makita ang pending request.");
     }
 
     await deleteDoc(doc(db, "borrowings", borrowingId));
+
     showToast("Na-reject ang borrow request.");
   } catch (error) {
     console.error("Reject error:", error);
+
     showToast(error.message || "Hindi ma-reject ang request.");
   }
 }
@@ -771,6 +868,7 @@ async function returnEquipment(borrowingId) {
       }
 
       const equipmentRef = doc(db, "equipment", record.equipmentId);
+
       const equipmentSnapshot = await transaction.get(equipmentRef);
 
       if (!equipmentSnapshot.exists()) {
@@ -778,12 +876,16 @@ async function returnEquipment(borrowingId) {
       }
 
       const item = equipmentSnapshot.data();
+
       const available = Number(item.availableQuantity ?? 0);
       const total = Number(item.quantity ?? 0);
       const returnedQuantity = Number(record.quantity || 0);
 
       transaction.update(equipmentRef, {
-        availableQuantity: Math.min(total, available + returnedQuantity)
+        availableQuantity: Math.min(
+          total,
+          available + returnedQuantity
+        )
       });
 
       transaction.update(borrowingRef, {
@@ -795,6 +897,7 @@ async function returnEquipment(borrowingId) {
     showToast("Matagumpay na naibalik ang equipment.");
   } catch (error) {
     console.error("Return error:", error);
+
     showToast(error.message || "Hindi matagumpay ang return.");
   }
 }
@@ -805,14 +908,18 @@ async function returnEquipment(borrowingId) {
 
 function renderHistory() {
   const tbody = $("historyBody");
+
   if (!tbody) return;
 
   if (!isAdmin) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="6">Admin lamang ang maaaring tumingin sa history.</td>
+        <td colspan="6">
+          Admin lamang ang maaaring tumingin sa history.
+        </td>
       </tr>
     `;
+
     return;
   }
 
@@ -822,16 +929,23 @@ function renderHistory() {
         <td colspan="6">Wala pang history.</td>
       </tr>
     `;
+
     return;
   }
 
   tbody.innerHTML = borrowingList.map(record => `
     <tr>
+
       <td>${escapeHTML(record.borrowerName)}</td>
+
       <td>${escapeHTML(record.equipmentName)}</td>
+
       <td>${Number(record.quantity || 0)}</td>
+
       <td>${formatDate(record.borrowDate)}</td>
+
       <td>${formatDate(record.dueDate)}</td>
+
       <td>
         <span class="status-badge ${
           record.status === "Borrowed" ? "borrowed" : ""
@@ -839,11 +953,14 @@ function renderHistory() {
           ${escapeHTML(record.status)}
         </span>
       </td>
+
     </tr>
   `).join("");
 }
 
-/* EXPORT HISTORY */
+/* =====================================
+   EXPORT HISTORY
+===================================== */
 
 $("exportHistory")?.addEventListener("click", () => {
   if (!isAdmin) {
@@ -867,6 +984,7 @@ $("exportHistory")?.addEventListener("click", () => {
       "Return Date",
       "Status"
     ],
+
     ...borrowingList.map(record => [
       record.borrowerName,
       record.borrowerId,
@@ -890,6 +1008,7 @@ $("exportHistory")?.addEventListener("click", () => {
   });
 
   const url = URL.createObjectURL(blob);
+
   const link = document.createElement("a");
 
   link.href = url;
@@ -905,6 +1024,7 @@ $("exportHistory")?.addEventListener("click", () => {
 
 function renderNotifications() {
   const container = $("notificationsContainer");
+
   if (!container) return;
 
   if (!isAdmin) {
@@ -967,14 +1087,16 @@ function renderNotifications() {
 }
 
 /* =====================================
-   IMAGE COMPRESSION
+   IMAGE COMPRESSION FOR FIRESTORE
 ===================================== */
-
 
 function compressImage(file) {
   return new Promise((resolve, reject) => {
     if (!file || !file.type.startsWith("image/")) {
-      reject(new Error("Image file lamang ang puwedeng i-upload."));
+      reject(
+        new Error("Image file lamang ang puwedeng i-upload.")
+      );
+
       return;
     }
 
@@ -983,9 +1105,14 @@ function compressImage(file) {
 
     image.onload = () => {
       const maxWidth = 600;
-      const scale = Math.min(1, maxWidth / image.width);
+
+      const scale = Math.min(
+        1,
+        maxWidth / image.width
+      );
 
       const canvas = document.createElement("canvas");
+
       canvas.width = Math.round(image.width * scale);
       canvas.height = Math.round(image.height * scale);
 
@@ -993,6 +1120,7 @@ function compressImage(file) {
 
       if (!context) {
         URL.revokeObjectURL(objectURL);
+
         reject(new Error("Hindi ma-process ang image."));
         return;
       }
@@ -1013,28 +1141,34 @@ function compressImage(file) {
           return;
         }
 
-        // Keep the image safely below Firestore's 1 MiB document limit.
-        if (blob.size > 700 * 1024) {
-          reject(new Error(
-            "Masyadong malaki ang compressed image. Pumili ng mas maliit na larawan."
-          ));
+        // Conservative limit to leave room for other document fields.
+        if (blob.size > 500 * 1024) {
+          reject(
+            new Error(
+              "Masyadong malaki ang compressed image. Subukan ang mas maliit na larawan."
+            )
+          );
+
           return;
         }
 
         resolve(blob);
+
       }, "image/jpeg", 0.55);
     };
 
     image.onerror = () => {
       URL.revokeObjectURL(objectURL);
+
       reject(new Error("Hindi mabasa ang image."));
     };
 
     image.src = objectURL;
   });
 }
+
 /* =====================================
-   SAVE IMAGE AS BASE64 IN FIRESTORE
+   SAVE IMAGE AS BASE64
 ===================================== */
 
 async function uploadEquipmentImage(file) {
@@ -1061,17 +1195,7 @@ async function uploadEquipmentImage(file) {
 }
 
 /* =====================================
-   IMAGE PREVIEW - FIXED
-===================================== */
-
-
-/* =====================================
-   IMAGE PREVIEW - FIXED
-===================================== */
-
-
-/* =====================================
-   IMAGE PREVIEW - FIXED
+   IMAGE PREVIEW
 ===================================== */
 
 function clearImagePreview() {
@@ -1106,7 +1230,11 @@ function showImagePreview(source) {
 
   preview.onerror = () => {
     clearImagePreview();
-    showToast("Hindi maipakita ang larawan. Subukan ang ibang image.");
+
+    showToast(
+      "Hindi maipakita ang larawan. Subukan ang ibang image."
+    );
+
     console.error("Image preview loading failed.");
   };
 
@@ -1131,40 +1259,26 @@ $("equipmentImage")?.addEventListener("change", event => {
 
   if (!allowedTypes.includes(file.type)) {
     showToast("JPG, PNG, o WEBP images lamang.");
+
     event.target.value = "";
     return;
   }
 
   if (file.size > 5 * 1024 * 1024) {
-    showToast("Maximum image size bago i-compress ay 5MB.");
+    showToast(
+      "Maximum image size bago i-compress ay 5MB."
+    );
+
     event.target.value = "";
     return;
   }
 
   selectedImageFile = file;
+
   previewObjectUrl = URL.createObjectURL(file);
 
   showImagePreview(previewObjectUrl);
 });
-
-/* =====================================
-   UPLOAD IMAGE TO FIREBASE STORAGE
-===================================== */
-
-async function uploadEquipmentImage(file, equipmentId) {
-  const compressed = await compressImage(file);
-
-  const imageRef = ref(
-    storage,
-    `equipment/${equipmentId}.jpg`
-  );
-
-  await uploadBytes(imageRef, compressed, {
-    contentType: "image/jpeg"
-  });
-
-  return await getDownloadURL(imageRef);
-}
 
 /* =====================================
    ADD / EDIT EQUIPMENT MODAL
@@ -1172,7 +1286,10 @@ async function uploadEquipmentImage(file, equipmentId) {
 
 function openEquipmentModal(item = null) {
   if (!isAdmin) {
-    showToast("Admin lamang ang maaaring mag-manage ng equipment.");
+    showToast(
+      "Admin lamang ang maaaring mag-manage ng equipment."
+    );
+
     return;
   }
 
@@ -1209,13 +1326,18 @@ $("addEquipmentButton")?.addEventListener("click", () => {
   openEquipmentModal();
 });
 
-/* SAVE EQUIPMENT */
+/* =====================================
+   SAVE EQUIPMENT
+===================================== */
 
 $("equipmentForm")?.addEventListener("submit", async event => {
   event.preventDefault();
 
   if (!isAdmin) {
-    showToast("Admin lamang ang maaaring magdagdag ng equipment.");
+    showToast(
+      "Admin lamang ang maaaring magdagdag ng equipment."
+    );
+
     return;
   }
 
@@ -1232,7 +1354,10 @@ $("equipmentForm")?.addEventListener("submit", async event => {
     quantity < 1 ||
     !condition
   ) {
-    showToast("Pakikumpleto nang tama ang equipment form.");
+    showToast(
+      "Pakikumpleto nang tama ang equipment form."
+    );
+
     return;
   }
 
@@ -1247,7 +1372,9 @@ $("equipmentForm")?.addEventListener("submit", async event => {
 
   try {
     if (editingId) {
-      const oldItem = equipmentList.find(item => item.id === editingId);
+      const oldItem = equipmentList.find(
+        item => item.id === editingId
+      );
 
       if (!oldItem) {
         throw new Error("Hindi makita ang equipment.");
@@ -1255,7 +1382,11 @@ $("equipmentForm")?.addEventListener("submit", async event => {
 
       const borrowedQuantity =
         Number(oldItem.quantity || 0) -
-        Number(oldItem.availableQuantity ?? oldItem.quantity ?? 0);
+        Number(
+          oldItem.availableQuantity ??
+          oldItem.quantity ??
+          0
+        );
 
       if (quantity < borrowedQuantity) {
         throw new Error(
@@ -1267,25 +1398,36 @@ $("equipmentForm")?.addEventListener("submit", async event => {
 
       if (selectedImageFile) {
         image = await uploadEquipmentImage(
-          selectedImageFile,
-          editingId
+          selectedImageFile
         );
       }
 
-      await updateDoc(doc(db, "equipment", editingId), {
-        name,
-        category,
-        quantity,
-        availableQuantity: quantity - borrowedQuantity,
-        condition,
-        description,
-        image,
-        updatedAt: serverTimestamp()
-      });
+      await updateDoc(
+        doc(db, "equipment", editingId),
+        {
+          name,
+          category,
+          quantity,
+          availableQuantity: quantity - borrowedQuantity,
+          condition,
+          description,
+          image,
+          updatedAt: serverTimestamp()
+        }
+      );
 
       showToast("Na-update ang equipment.");
+
     } else {
-      const newEquipment = await addDoc(
+      let image = "";
+
+      if (selectedImageFile) {
+        image = await uploadEquipmentImage(
+          selectedImageFile
+        );
+      }
+
+      await addDoc(
         collection(db, "equipment"),
         {
           name,
@@ -1294,21 +1436,10 @@ $("equipmentForm")?.addEventListener("submit", async event => {
           availableQuantity: quantity,
           condition,
           description,
-          image: "",
+          image,
           createdAt: serverTimestamp()
         }
       );
-
-     if (selectedImageFile) {
-  const image = await uploadEquipmentImage(selectedImageFile);
-  await updateDoc(newEquipment, { image });
-}
-          selectedImageFile,
-          newEquipment.id
-        );
-
-        await updateDoc(newEquipment, { image });
-      }
 
       showToast("Nadagdag ang bagong equipment.");
     }
@@ -1319,13 +1450,15 @@ $("equipmentForm")?.addEventListener("submit", async event => {
     selectedImageFile = null;
     editingId = null;
 
-    if ($("imagePreview")) {
-      $("imagePreview").src = "";
-      $("imagePreview").classList.add("hidden");
-    }
+    clearImagePreview();
+
   } catch (error) {
     console.error("Save equipment error:", error);
-    showToast(error.message || "Hindi na-save ang equipment.");
+
+    showToast(
+      error.message || "Hindi na-save ang equipment."
+    );
+
   } finally {
     if (saveButton) {
       saveButton.disabled = false;
@@ -1345,6 +1478,8 @@ document.addEventListener("click", async event => {
   const rejectButton = event.target.closest("[data-reject]");
   const returnButton = event.target.closest("[data-return]");
 
+  /* EDIT EQUIPMENT */
+
   if (editButton) {
     if (!isAdmin) {
       showToast("Admin lamang ang maaaring mag-edit.");
@@ -1355,8 +1490,12 @@ document.addEventListener("click", async event => {
       equipment => equipment.id === editButton.dataset.edit
     );
 
-    if (item) openEquipmentModal(item);
+    if (item) {
+      openEquipmentModal(item);
+    }
   }
+
+  /* DELETE EQUIPMENT */
 
   if (deleteButton) {
     if (!isAdmin) {
@@ -1365,7 +1504,10 @@ document.addEventListener("click", async event => {
     }
 
     const id = deleteButton.dataset.delete;
-    const item = equipmentList.find(equipment => equipment.id === id);
+
+    const item = equipmentList.find(
+      equipment => equipment.id === id
+    );
 
     if (!item) return;
 
@@ -1381,6 +1523,7 @@ document.addEventListener("click", async event => {
       showToast(
         "Hindi maaaring i-delete habang may pending o active borrowing."
       );
+
       return;
     }
 
@@ -1391,44 +1534,48 @@ document.addEventListener("click", async event => {
     try {
       await deleteDoc(doc(db, "equipment", id));
 
-      if (item.image) {
-        try {
-          await deleteObject(
-            ref(storage, `equipment/${id}.jpg`)
-          );
-        } catch (imageError) {
-          console.warn("Image deletion skipped:", imageError);
-        }
-      }
-
       showToast("Na-delete ang equipment.");
+
     } catch (error) {
       console.error("Delete equipment error:", error);
+
       showToast("Hindi ma-delete ang equipment.");
     }
   }
+
+  /* APPROVE REQUEST */
 
   if (approveButton) {
     if (!isAdmin) return;
 
     if (confirm("Sigurado ka bang i-approve ang request na ito?")) {
-      await approveBorrowing(approveButton.dataset.approve);
+      await approveBorrowing(
+        approveButton.dataset.approve
+      );
     }
   }
+
+  /* REJECT REQUEST */
 
   if (rejectButton) {
     if (!isAdmin) return;
 
     if (confirm("Sigurado ka bang i-reject ang request na ito?")) {
-      await rejectBorrowing(rejectButton.dataset.reject);
+      await rejectBorrowing(
+        rejectButton.dataset.reject
+      );
     }
   }
+
+  /* RETURN EQUIPMENT */
 
   if (returnButton) {
     if (!isAdmin) return;
 
     if (confirm("Sigurado ka bang ibabalik ang equipment na ito?")) {
-      await returnEquipment(returnButton.dataset.return);
+      await returnEquipment(
+        returnButton.dataset.return
+      );
     }
   }
 });
@@ -1439,6 +1586,7 @@ document.addEventListener("click", async event => {
 
 function showPage(view) {
   const target = $(view + "View");
+
   if (!target) return;
 
   document.querySelectorAll(".page-view").forEach(page => {
@@ -1448,7 +1596,10 @@ function showPage(view) {
   target.classList.remove("hidden");
 
   document.querySelectorAll(".nav-link[data-view]").forEach(link => {
-    link.classList.toggle("active", link.dataset.view === view);
+    link.classList.toggle(
+      "active",
+      link.dataset.view === view
+    );
   });
 
   const titles = {
@@ -1460,7 +1611,8 @@ function showPage(view) {
   };
 
   if ($("pageTitle")) {
-    $("pageTitle").textContent = titles[view] || "E-BORROW";
+    $("pageTitle").textContent =
+      titles[view] || "E-BORROW";
   }
 }
 
@@ -1493,5 +1645,4 @@ updateAccountDisplay();
 updateAdminControls();
 
 console.log("E-BORROW loaded successfully.");
-
-console.log("E-BORROW VERSION: DECEMBER 1 FIX");
+console.log("E-BORROW VERSION: DECEMBER 1 - SPARK IMAGE FIX");
