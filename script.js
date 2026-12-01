@@ -57,10 +57,13 @@ const storage = getStorage(app);
 
 let currentUser = null;
 let isAdmin = false;
+
 let equipmentList = [];
 let borrowingList = [];
+
 let editingId = null;
 let selectedImageFile = null;
+
 let unsubscribeEquipment = null;
 let unsubscribeBorrowings = null;
 
@@ -99,7 +102,7 @@ function escapeHTML(value = "") {
 function formatDate(value) {
   if (!value) return "—";
 
-  const date = value.toDate
+  const date = value?.toDate
     ? value.toDate()
     : new Date(value);
 
@@ -135,6 +138,10 @@ function isBorrowingActive(record) {
   return record.status === "Borrowed";
 }
 
+function isPending(record) {
+  return record.status === "Pending";
+}
+
 /* =====================================
    AUTHENTICATION
 ===================================== */
@@ -144,14 +151,17 @@ onAuthStateChanged(auth, async user => {
 
   if (!user) {
     isAdmin = false;
+    stopBorrowingListener();
 
     try {
       await signInAnonymously(auth);
     } catch (error) {
-      console.error("Anonymous login error:", error);
+      console.error("Anonymous authentication:", error);
       showToast("Hindi makakonekta sa Firebase Authentication.");
     }
 
+    updateAccountDisplay();
+    updateAdminControls();
     return;
   }
 
@@ -166,8 +176,17 @@ onAuthStateChanged(auth, async user => {
     listenToEquipment();
   }
 
-  if (!unsubscribeBorrowings) {
-    listenToBorrowings();
+  if (isAdmin) {
+    if (!unsubscribeBorrowings) {
+      listenToBorrowings();
+    }
+  } else {
+    stopBorrowingListener();
+    borrowingList = [];
+    renderBorrowings();
+    renderHistory();
+    renderDashboard();
+    renderNotifications();
   }
 });
 
@@ -194,6 +213,7 @@ function updateAccountDisplay() {
     signOutButton.textContent = isAdmin
       ? "Admin Logout"
       : "Guest Access";
+
     signOutButton.disabled = !isAdmin;
   }
 }
@@ -208,6 +228,19 @@ function updateAdminControls() {
   document.querySelectorAll(".admin-only").forEach(element => {
     element.classList.toggle("hidden", !isAdmin);
   });
+
+  const adminLoginButtons = document.querySelectorAll("[data-admin-login]");
+
+  adminLoginButtons.forEach(button => {
+    button.classList.toggle("hidden", isAdmin);
+  });
+}
+
+function stopBorrowingListener() {
+  if (unsubscribeBorrowings) {
+    unsubscribeBorrowings();
+    unsubscribeBorrowings = null;
+  }
 }
 
 /* ADMIN LOGIN */
@@ -305,9 +338,11 @@ function listenToEquipment() {
 }
 
 function listenToBorrowings() {
+  if (!isAdmin) return;
+
   const borrowingQuery = query(
     collection(db, "borrowings"),
-    orderBy("createdAt", "desc")
+    orderBy("borrowDate", "desc")
   );
 
   unsubscribeBorrowings = onSnapshot(
@@ -325,7 +360,7 @@ function listenToBorrowings() {
     },
     error => {
       console.error("Borrowings listener:", error);
-      showToast("Hindi ma-load ang borrowing records. Suriin ang Firestore Rules.");
+      showToast("Hindi ma-load ang borrowing records. Suriin ang Rules.");
     }
   );
 }
@@ -394,10 +429,10 @@ function renderEquipment() {
           isAdmin
             ? `
               <div style="display:flex;gap:8px;margin-top:14px;">
-                <button class="secondary-button" data-edit="${item.id}">
+                <button class="secondary-button" data-edit="${escapeHTML(item.id)}">
                   Edit
                 </button>
-                <button class="danger-button" data-delete="${item.id}">
+                <button class="danger-button" data-delete="${escapeHTML(item.id)}">
                   Delete
                 </button>
               </div>
@@ -508,7 +543,7 @@ function renderBorrowEquipmentOptions() {
     ${equipmentList
       .filter(item => getAvailable(item) > 0 && getStatus(item) !== "Unavailable")
       .map(item => `
-        <option value="${item.id}">
+        <option value="${escapeHTML(item.id)}">
           ${escapeHTML(item.name)} — ${getAvailable(item)} available
         </option>
       `).join("")}
@@ -520,7 +555,9 @@ function renderBorrowEquipmentOptions() {
 }
 
 /* =====================================
-   BORROW EQUIPMENT
+   BORROW REQUEST
+   Borrower submits Pending request only.
+   No stock deduction here.
 ===================================== */
 
 const borrowForm = getElement("borrowForm");
@@ -562,6 +599,14 @@ if (borrowForm) {
       return;
     }
 
+    if (
+      getAvailable(selectedEquipment) < quantity ||
+      getStatus(selectedEquipment) === "Unavailable"
+    ) {
+      showToast("Hindi sapat ang available equipment.");
+      return;
+    }
+
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
@@ -571,93 +616,82 @@ if (borrowForm) {
     }
 
     try {
-      const equipmentRef = doc(db, "equipment", equipmentId);
-      const borrowingRef = doc(collection(db, "borrowings"));
-
-      await runTransaction(db, async transaction => {
-        const equipmentSnapshot = await transaction.get(equipmentRef);
-
-        if (!equipmentSnapshot.exists()) {
-          throw new Error("Wala na ang equipment na ito.");
-        }
-
-        const equipment = equipmentSnapshot.data();
-        const available = Number(
-          equipment.availableQuantity ?? equipment.quantity ?? 0
-        );
-
-        if (available < quantity) {
-          throw new Error("Hindi sapat ang available quantity.");
-        }
-
-        if (
-          equipment.condition === "Damaged" ||
-          equipment.condition === "Needs Repair"
-        ) {
-          throw new Error("Hindi maaaring hiramin ang equipment na ito.");
-        }
-
-        transaction.update(equipmentRef, {
-          availableQuantity: available - quantity
-        });
-
-        transaction.set(borrowingRef, {
-          equipmentId,
-          equipmentName: equipment.name,
-          borrowerName,
-          borrowerId,
-          borrowerContact,
-          quantity,
-          dueDate,
-          borrowDate: new Date().toISOString().slice(0, 10),
-          borrowerUid: currentUser.uid,
-          status: "Borrowed",
-          createdAt: serverTimestamp(),
-          returnedAt: null
-        });
+      // Dapat eksaktong tumugma ang fields sa Firestore Rules.
+      await addDoc(collection(db, "borrowings"), {
+        borrowerName,
+        borrowerId,
+        borrowerContact: borrowerContact || "",
+        equipmentId,
+        equipmentName: selectedEquipment.name,
+        quantity,
+        borrowDate: new Date().toISOString().slice(0, 10),
+        dueDate,
+        status: "Pending"
       });
 
       borrowForm.reset();
-      showToast("Matagumpay na naitala ang borrow request!");
+
+      showToast("Naipadala ang borrow request! Hintayin ang approval ng admin.");
     } catch (error) {
-      console.error(error);
-      showToast(error.message || "Hindi matagumpay ang borrow request.");
+      console.error("Borrow request error:", error);
+      showToast(error.message || "Hindi naipadala ang borrow request.");
     }
   });
 }
 
 /* =====================================
-   ACTIVE BORROWINGS
+   ADMIN: PENDING AND ACTIVE BORROWINGS
 ===================================== */
 
 function renderBorrowings() {
   const tbody = getElement("activeBorrowingsBody");
   if (!tbody) return;
 
-  const active = borrowingList.filter(isBorrowingActive);
-
-  if (!active.length) {
+  if (!isAdmin) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="7" class="empty-state">Walang active borrow records.</td>
+        <td colspan="7" class="empty-state">
+          Ang borrowing records ay makikita lamang ng admin.
+        </td>
       </tr>
     `;
     return;
   }
 
-  tbody.innerHTML = active.map(record => `
+  const records = borrowingList.filter(record =>
+    isPending(record) || isBorrowingActive(record)
+  );
+
+  if (!records.length) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="7" class="empty-state">
+          Walang pending requests o active borrow records.
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = records.map(record => `
     <tr>
       <td>${escapeHTML(record.borrowerName)}</td>
       <td>${escapeHTML(record.equipmentName)}</td>
       <td>${Number(record.quantity || 0)}</td>
       <td>${formatDate(record.borrowDate)}</td>
       <td>${formatDate(record.dueDate)}</td>
-      <td><span class="status-badge borrowed">Borrowed</span></td>
+      <td>
+        <span class="status-badge ${
+          isPending(record) ? "unavailable" : "borrowed"
+        }">
+          ${escapeHTML(record.status)}
+        </span>
+      </td>
       <td>
         ${
-          isAdmin || record.borrowerUid === currentUser?.uid
-            ? `<button class="secondary-button" data-return="${record.id}">Return</button>`
-            : "—"
+          isPending(record)
+            ? `<button class="secondary-button" data-approve="${escapeHTML(record.id)}">Approve</button>`
+            : `<button class="secondary-button" data-return="${escapeHTML(record.id)}">Return</button>`
         }
       </td>
     </tr>
@@ -665,22 +699,93 @@ function renderBorrowings() {
 }
 
 /* =====================================
-   RETURN EQUIPMENT
+   ADMIN: APPROVE BORROW REQUEST
+===================================== */
+
+async function approveBorrowing(borrowingId) {
+  if (!isAdmin) {
+    showToast("Admin lamang ang maaaring mag-approve.");
+    return;
+  }
+
+  try {
+    const borrowingRef = doc(db, "borrowings", borrowingId);
+
+    await runTransaction(db, async transaction => {
+      const borrowingSnapshot = await transaction.get(borrowingRef);
+
+      if (!borrowingSnapshot.exists()) {
+        throw new Error("Hindi makita ang borrow request.");
+      }
+
+      const borrowing = borrowingSnapshot.data();
+
+      if (borrowing.status !== "Pending") {
+        throw new Error("Ang request na ito ay naproseso na.");
+      }
+
+      const equipmentRef = doc(db, "equipment", borrowing.equipmentId);
+      const equipmentSnapshot = await transaction.get(equipmentRef);
+
+      if (!equipmentSnapshot.exists()) {
+        throw new Error("Hindi makita ang equipment.");
+      }
+
+      const equipment = equipmentSnapshot.data();
+
+      const available = Number(
+        equipment.availableQuantity ?? equipment.quantity ?? 0
+      );
+
+      const quantity = Number(borrowing.quantity || 0);
+
+      if (
+        !Number.isInteger(quantity) ||
+        quantity < 1 ||
+        available < quantity
+      ) {
+        throw new Error("Hindi sapat ang available quantity.");
+      }
+
+      if (
+        equipment.condition === "Damaged" ||
+        equipment.condition === "Needs Repair"
+      ) {
+        throw new Error("Hindi maaaring hiramin ang equipment na ito.");
+      }
+
+      transaction.update(equipmentRef, {
+        availableQuantity: available - quantity,
+        updatedAt: serverTimestamp()
+      });
+
+      transaction.update(borrowingRef, {
+        status: "Borrowed",
+        approvedAt: serverTimestamp()
+      });
+    });
+
+    showToast("Na-approve ang borrow request.");
+  } catch (error) {
+    console.error("Approve error:", error);
+    showToast(error.message || "Hindi ma-approve ang request.");
+  }
+}
+
+/* =====================================
+   ADMIN: RETURN EQUIPMENT
 ===================================== */
 
 async function returnEquipment(borrowingId) {
+  if (!isAdmin) {
+    showToast("Admin lamang ang maaaring mag-record ng return.");
+    return;
+  }
+
   const record = borrowingList.find(item => item.id === borrowingId);
 
   if (!record || !isBorrowingActive(record)) {
     showToast("Hindi makita ang active borrowing record.");
-    return;
-  }
-
-  if (
-    !isAdmin &&
-    record.borrowerUid !== currentUser?.uid
-  ) {
-    showToast("Hindi mo maaaring i-return ang record na ito.");
     return;
   }
 
@@ -703,24 +808,21 @@ async function returnEquipment(borrowingId) {
       const borrowing = borrowingSnapshot.data();
 
       if (borrowing.status !== "Borrowed") {
-        throw new Error("Naibalik na ang equipment na ito.");
-      }
-
-      if (
-        !isAdmin &&
-        borrowing.borrowerUid !== currentUser?.uid
-      ) {
-        throw new Error("Wala kang pahintulot sa return na ito.");
+        throw new Error("Naibalik na o hindi pa approved ang request.");
       }
 
       const equipment = equipmentSnapshot.data();
+
       const available = Number(
-        equipment.availableQuantity ?? 0
+        equipment.availableQuantity ?? equipment.quantity ?? 0
       );
 
+      const total = Number(equipment.quantity || 0);
+      const quantity = Number(borrowing.quantity || 0);
+
       transaction.update(equipmentRef, {
-        availableQuantity:
-          available + Number(borrowing.quantity || 0)
+        availableQuantity: Math.min(total, available + quantity),
+        updatedAt: serverTimestamp()
       });
 
       transaction.update(borrowingRef, {
@@ -729,9 +831,9 @@ async function returnEquipment(borrowingId) {
       });
     });
 
-    showToast("Matagumpay na naibalik ang equipment!");
+    showToast("Matagumpay na naitala ang return.");
   } catch (error) {
-    console.error(error);
+    console.error("Return error:", error);
     showToast(error.message || "Hindi matagumpay ang return.");
   }
 }
@@ -743,6 +845,17 @@ async function returnEquipment(borrowingId) {
 function renderHistory() {
   const tbody = getElement("historyBody");
   if (!tbody) return;
+
+  if (!isAdmin) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="7" class="empty-state">
+          Ang borrowing history ay admin lamang ang makakakita.
+        </td>
+      </tr>
+    `;
+    return;
+  }
 
   if (!borrowingList.length) {
     tbody.innerHTML = `
@@ -775,6 +888,11 @@ function renderHistory() {
 /* EXPORT HISTORY */
 
 getElement("exportHistory")?.addEventListener("click", () => {
+  if (!isAdmin) {
+    showToast("Admin lamang ang maaaring mag-export ng history.");
+    return;
+  }
+
   if (!borrowingList.length) {
     showToast("Walang history na ie-export.");
     return;
@@ -784,6 +902,7 @@ getElement("exportHistory")?.addEventListener("click", () => {
     [
       "Borrower",
       "Borrower ID",
+      "Contact",
       "Equipment",
       "Quantity",
       "Borrow Date",
@@ -794,6 +913,7 @@ getElement("exportHistory")?.addEventListener("click", () => {
     ...borrowingList.map(record => [
       record.borrowerName,
       record.borrowerId,
+      record.borrowerContact,
       record.equipmentName,
       record.quantity,
       record.borrowDate,
@@ -831,44 +951,65 @@ function renderNotifications() {
   const container = getElement("notificationsContainer");
   if (!container) return;
 
+  if (!isAdmin) {
+    container.innerHTML = `
+      <div class="empty-state">
+        Ang borrowing notifications ay admin lamang ang makakakita.
+      </div>
+    `;
+
+    const badge = getElement("notificationBadge");
+    if (badge) {
+      badge.textContent = "0";
+      badge.classList.add("hidden");
+    }
+
+    return;
+  }
+
   const active = borrowingList.filter(isBorrowingActive);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  const notices = active.map(record => {
+  const notices = [];
+
+  borrowingList.filter(isPending).forEach(record => {
+    notices.push({
+      title: "New borrow request",
+      message: `${record.borrowerName} requested ${record.equipmentName}.`
+    });
+  });
+
+  active.forEach(record => {
+    if (!record.dueDate) return;
+
     const due = new Date(record.dueDate + "T00:00:00");
     const overdue = due < today;
     const dueToday = due.getTime() === today.getTime();
 
     if (overdue) {
-      return {
+      notices.push({
         title: "Overdue equipment",
         message: `${record.equipmentName} borrowed by ${record.borrowerName} is overdue.`
-      };
-    }
-
-    if (dueToday) {
-      return {
+      });
+    } else if (dueToday) {
+      notices.push({
         title: "Due today",
         message: `${record.equipmentName} borrowed by ${record.borrowerName} is due today.`
-      };
+      });
     }
+  });
 
-    return null;
-  }).filter(Boolean);
-
-  if (container) {
-    container.innerHTML = notices.length
-      ? notices.map(notice => `
-          <div class="notification-item">
-            <div>
-              <p><strong>${escapeHTML(notice.title)}</strong></p>
-              <small>${escapeHTML(notice.message)}</small>
-            </div>
+  container.innerHTML = notices.length
+    ? notices.map(notice => `
+        <div class="notification-item">
+          <div>
+            <p><strong>${escapeHTML(notice.title)}</strong></p>
+            <small>${escapeHTML(notice.message)}</small>
           </div>
-        `).join("")
-      : `<div class="empty-state">Walang bagong notifications.</div>`;
-  }
+        </div>
+      `).join("")
+    : `<div class="empty-state">Walang bagong notifications.</div>`;
 
   const badge = getElement("notificationBadge");
 
@@ -1127,12 +1268,13 @@ if (equipmentForm) {
 }
 
 /* =====================================
-   EDIT AND DELETE BUTTONS
+   EDIT, DELETE, APPROVE AND RETURN
 ===================================== */
 
 document.addEventListener("click", async event => {
   const editButton = event.target.closest("[data-edit]");
   const deleteButton = event.target.closest("[data-delete]");
+  const approveButton = event.target.closest("[data-approve]");
   const returnButton = event.target.closest("[data-return]");
 
   if (editButton) {
@@ -1161,11 +1303,11 @@ document.addEventListener("click", async event => {
 
     const hasActiveBorrowing = borrowingList.some(record =>
       record.equipmentId === id &&
-      record.status === "Borrowed"
+      (record.status === "Borrowed" || record.status === "Pending")
     );
 
     if (hasActiveBorrowing) {
-      showToast("Hindi maaaring i-delete habang may active borrowing.");
+      showToast("Hindi maaaring i-delete habang may pending o active borrowing.");
       return;
     }
 
@@ -1188,6 +1330,12 @@ document.addEventListener("click", async event => {
     } catch (error) {
       console.error(error);
       showToast("Hindi ma-delete ang equipment.");
+    }
+  }
+
+  if (approveButton) {
+    if (confirm("Sigurado ka bang i-approve ang borrow request na ito?")) {
+      await approveBorrowing(approveButton.dataset.approve);
     }
   }
 
@@ -1248,5 +1396,10 @@ getElement("quickScan")?.addEventListener("click", () => {
    INITIAL SETUP
 ===================================== */
 
-console.log("E-BORROW script loaded successfully.");
+renderEquipment();
+renderDashboard();
+renderBorrowings();
+renderHistory();
+renderNotifications();
 
+console.log("E-BORROW script loaded successfully.");
