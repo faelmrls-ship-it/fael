@@ -1030,6 +1030,16 @@ function compressImage(file) {
    IMAGE PREVIEW - FIXED
 ===================================== */
 
+
+/* =====================================
+   IMAGE PREVIEW - FIXED
+===================================== */
+
+
+/* =====================================
+   IMAGE PREVIEW - FIXED
+===================================== */
+
 function clearImagePreview() {
   const preview = $("imagePreview");
 
@@ -1069,6 +1079,8 @@ function showImagePreview(source) {
   preview.src = source;
 }
 
+/* IMAGE FILE SELECTION */
+
 $("equipmentImage")?.addEventListener("change", event => {
   const file = event.target.files?.[0];
 
@@ -1101,7 +1113,9 @@ $("equipmentImage")?.addEventListener("change", event => {
   showImagePreview(previewObjectUrl);
 });
 
-/* UPLOAD IMAGE TO FIREBASE STORAGE */
+/* =====================================
+   UPLOAD IMAGE TO FIREBASE STORAGE
+===================================== */
 
 async function uploadEquipmentImage(file, equipmentId) {
   const compressed = await compressImage(file);
@@ -1121,44 +1135,6 @@ async function uploadEquipmentImage(file, equipmentId) {
 /* =====================================
    ADD / EDIT EQUIPMENT MODAL
 ===================================== */
-
-function clearImagePreview() {
-  const preview = $("imagePreview");
-
-  if (previewObjectUrl) {
-    URL.revokeObjectURL(previewObjectUrl);
-    previewObjectUrl = null;
-  }
-
-  if (preview) {
-    preview.onload = null;
-    preview.onerror = null;
-    preview.removeAttribute("src");
-    preview.classList.add("hidden");
-    preview.style.display = "none";
-  }
-}
-
-function showImagePreview(source) {
-  const preview = $("imagePreview");
-
-  if (!preview || !source) {
-    clearImagePreview();
-    return;
-  }
-
-  preview.onload = () => {
-    preview.classList.remove("hidden");
-    preview.style.display = "block";
-  };
-
-  preview.onerror = () => {
-    clearImagePreview();
-    showToast("Hindi maipakita ang image. Subukan ang ibang larawan.");
-  };
-
-  preview.src = source;
-}
 
 function openEquipmentModal(item = null) {
   if (!isAdmin) {
@@ -1192,6 +1168,7 @@ function openEquipmentModal(item = null) {
 
   $("equipmentDialog")?.showModal();
 }
+
 /* ADD EQUIPMENT BUTTON */
 
 $("addEquipmentButton")?.addEventListener("click", () => {
