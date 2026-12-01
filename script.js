@@ -1299,8 +1299,10 @@ $("equipmentForm")?.addEventListener("submit", async event => {
         }
       );
 
-      if (selectedImageFile) {
-        const image = await uploadEquipmentImage(
+     if (selectedImageFile) {
+  const image = await uploadEquipmentImage(selectedImageFile);
+  await updateDoc(newEquipment, { image });
+}
           selectedImageFile,
           newEquipment.id
         );
