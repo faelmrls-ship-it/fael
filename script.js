@@ -970,9 +970,10 @@ function renderNotifications() {
    IMAGE COMPRESSION
 ===================================== */
 
+
 function compressImage(file) {
   return new Promise((resolve, reject) => {
-    if (!file.type.startsWith("image/")) {
+    if (!file || !file.type.startsWith("image/")) {
       reject(new Error("Image file lamang ang puwedeng i-upload."));
       return;
     }
@@ -981,7 +982,7 @@ function compressImage(file) {
     const objectURL = URL.createObjectURL(file);
 
     image.onload = () => {
-      const maxWidth = 1000;
+      const maxWidth = 600;
       const scale = Math.min(1, maxWidth / image.width);
 
       const canvas = document.createElement("canvas");
@@ -1012,8 +1013,16 @@ function compressImage(file) {
           return;
         }
 
+        // Keep the image safely below Firestore's 1 MiB document limit.
+        if (blob.size > 700 * 1024) {
+          reject(new Error(
+            "Masyadong malaki ang compressed image. Pumili ng mas maliit na larawan."
+          ));
+          return;
+        }
+
         resolve(blob);
-      }, "image/jpeg", 0.75);
+      }, "image/jpeg", 0.55);
     };
 
     image.onerror = () => {
@@ -1024,7 +1033,32 @@ function compressImage(file) {
     image.src = objectURL;
   });
 }
+/* =====================================
+   SAVE IMAGE AS BASE64 IN FIRESTORE
+===================================== */
 
+async function uploadEquipmentImage(file) {
+  const compressed = await compressImage(file);
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+
+    reader.onload = () => {
+      if (typeof reader.result !== "string") {
+        reject(new Error("Hindi ma-convert ang image."));
+        return;
+      }
+
+      resolve(reader.result);
+    };
+
+    reader.onerror = () => {
+      reject(new Error("Hindi ma-convert ang image."));
+    };
+
+    reader.readAsDataURL(compressed);
+  });
+}
 
 /* =====================================
    IMAGE PREVIEW - FIXED
