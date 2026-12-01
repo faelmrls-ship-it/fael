@@ -1025,15 +1025,57 @@ function compressImage(file) {
   });
 }
 
-/* IMAGE PREVIEW */
+
+/* =====================================
+   IMAGE PREVIEW - FIXED
+===================================== */
+
+function clearImagePreview() {
+  const preview = $("imagePreview");
+
+  if (previewObjectUrl) {
+    URL.revokeObjectURL(previewObjectUrl);
+    previewObjectUrl = null;
+  }
+
+  if (preview) {
+    preview.onload = null;
+    preview.onerror = null;
+    preview.removeAttribute("src");
+    preview.classList.add("hidden");
+    preview.style.display = "none";
+  }
+}
+
+function showImagePreview(source) {
+  const preview = $("imagePreview");
+
+  if (!preview || !source) {
+    clearImagePreview();
+    return;
+  }
+
+  preview.onload = () => {
+    preview.classList.remove("hidden");
+    preview.style.display = "block";
+  };
+
+  preview.onerror = () => {
+    clearImagePreview();
+    showToast("Hindi maipakita ang larawan. Subukan ang ibang image.");
+    console.error("Image preview loading failed.");
+  };
+
+  preview.src = source;
+}
 
 $("equipmentImage")?.addEventListener("change", event => {
   const file = event.target.files?.[0];
 
-  if (!file) {
-    selectedImageFile = null;
-    return;
-  }
+  selectedImageFile = null;
+  clearImagePreview();
+
+  if (!file) return;
 
   const allowedTypes = [
     "image/jpeg",
@@ -1044,30 +1086,19 @@ $("equipmentImage")?.addEventListener("change", event => {
   if (!allowedTypes.includes(file.type)) {
     showToast("JPG, PNG, o WEBP images lamang.");
     event.target.value = "";
-    selectedImageFile = null;
     return;
   }
 
   if (file.size > 5 * 1024 * 1024) {
     showToast("Maximum image size bago i-compress ay 5MB.");
     event.target.value = "";
-    selectedImageFile = null;
     return;
   }
 
   selectedImageFile = file;
+  previewObjectUrl = URL.createObjectURL(file);
 
-  const preview = $("imagePreview");
-
-  if (preview) {
-    if (previewObjectUrl) {
-      URL.revokeObjectURL(previewObjectUrl);
-    }
-
-    previewObjectUrl = URL.createObjectURL(file);
-    preview.src = previewObjectUrl;
-    preview.classList.remove("hidden");
-  }
+  showImagePreview(previewObjectUrl);
 });
 
 /* UPLOAD IMAGE TO FIREBASE STORAGE */
